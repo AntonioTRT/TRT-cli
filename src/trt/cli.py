@@ -50,6 +50,10 @@ _EPILOG = (
     "  [cyan]trt board hwid ADDRESS[/cyan]            HWID of the connected daughter board\n"
     "  [cyan]trt board mode ADDRESS[/cyan]            Mode installed in the firmware\n"
     "  [cyan]trt board update ADDRESS[/cyan]          Install the mode that matches the HWID\n\n"
+    "[bold]Installing firmware[/bold] (STM32, over ST-LINK)\n"
+    "  [cyan]trt flash stm32[/cyan]                   Flash: install Base Mode (first programming, recovery)\n"
+    "  [cyan]trt board update ADDRESS[/cyan]          Update: select the mode from the HWID of a running board\n"
+    "  [cyan]trt flash stm32 --upgrade[/cyan]         Flash + Upgrade: Base Mode, then the HWID's mode, verified\n\n"
     f"[bold]Workflow[/bold]  {WORKFLOW}\n\n"
     "Run [cyan]trt help[/cyan] for concepts (address, Board ID, HWID, modes) and the full reference."
 )
@@ -118,7 +122,7 @@ app.add_typer(
     help=_described("board", "Inspect and update one board: info, hwid, mode, update, listen, queries"),
 )
 app.add_typer(build_app, name="build", rich_help_panel=DEVELOPMENT, help=_described("build", "Build a mode firmware image (no flashing)"))
-app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Flash TRT-Core + a mode over SWD: first programming of a blank board, recovery"))
+app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Install Base Mode over ST-LINK (first programming, recovery); --upgrade adds the HWID's mode"))
 app.add_typer(modes_app, name="list-modes", rich_help_panel=DEVELOPMENT, help=_described("list-modes", "List the modes that can be built"))
 # Former name, kept as a hidden alias.
 app.add_typer(modes_app, name="list-programs", hidden=True, help="Alias of list-modes")

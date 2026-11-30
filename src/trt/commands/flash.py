@@ -1,8 +1,15 @@
-"""Firmware flashing commands."""
+"""Firmware flashing: `trt flash stm32` installs Base Mode; `--upgrade` adds the HWID-matching mode.
+
+Flash            Install Base Mode (mode_0000_base): manufacturing, first programming, recovery.
+Flash + Upgrade  Install Base Mode, read the HWID, then install and verify the matching mode.
+Update           `trt board update <address>`: select the mode from the HWID of a running board.
+
+Before programming the target board is read over the TRT serial link (when it answers) and its HWID,
+installed mode and the outcome are shown. Nothing is blocked: Base Mode is safe on any hardware.
+"""
 
 from __future__ import annotations
 
-import json
 import shutil
 import subprocess
 import sys
@@ -10,34 +17,51 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
+from rich.table import Table
 
 from trt.commands.build import (
-    ARTIFACTS_SUBDIR,
-    LATEST_MANIFEST,
-    artifact_path,
+    ensure_built,
     ensure_stm32_tools,
     list_modes,
+    mode_for_hwid,
     resolve_cubeide_dir,
     run_checked,
 )
+from trt.core.modes import HwidMatch, format_hwid, hwid_match, mode_id
+from trt.services.board_summary import BoardSummary
+from trt.services.flash_service import BASE_MODE, AmbiguousTargetError, find_target, wait_for_target
 
 console = Console()
 app = typer.Typer(help="Flash firmware to supported boards", no_args_is_help=True)
+
+_STYLE = {
+    HwidMatch.MATCH: "bold green",
+    HwidMatch.MISMATCH: "bold red",
+    HwidMatch.NO_HWID: "yellow",
+    HwidMatch.NO_MODE: "yellow",
+}
 
 
 @app.command(
     "stm32",
     help=(
-        "Flash a previously built STM32 firmware (see: trt build stm32). With no name, flashes the "
-        "most recently built firmware; with a name (trt flash stm32 mode_0012_blink), that mode's "
-        "build. Never builds."
+        "Flash an STM32 board over ST-LINK. Without a mode: install Base Mode (mode_0000_base), the "
+        "manufacturing, first-programming and recovery image. --upgrade: install Base Mode, read the HWID, "
+        "then install and verify the matching mode. With a mode name: install that mode (development). "
+        "Builds the image first when it is missing or older than its sources."
     ),
 )
 def flash_stm32(
     program: str | None = typer.Argument(
-        None, metavar="[MODE]", help="Mode name, e.g. mode_0002_analog; omit for the most recent build"
+        None, metavar="[MODE]", help="Mode to install, e.g. mode_0002_analog (default: mode_0000_base)"
     ),
-    port: str | None = typer.Option(None, "--port", help="ST-LINK virtual COM port (--platformio only)"),
+    upgrade: bool = typer.Option(
+        False, "--upgrade", help="After Base Mode, install and verify the mode that matches the board's HWID"
+    ),
+    port: str | None = typer.Option(
+        None, "--port", "-p", help="Serial port of the board (ST-LINK virtual COM port), e.g. COM9"
+    ),
     project_dir: Path | None = typer.Option(
         None,
         "--project-dir",
@@ -52,13 +76,142 @@ def flash_stm32(
     ),
 ) -> None:
     if platformio:
+        if program or upgrade:
+            raise typer.BadParameter("--platformio cannot be combined with a mode or --upgrade.")
         _flash_platformio(port, project_dir)
         return
+    if program and upgrade:
+        raise typer.BadParameter("--upgrade always starts from Base Mode; do not give a mode name.")
 
     cube_dir = resolve_cubeide_dir(project_dir)
-    elf, name = _select_artifact(cube_dir, program)
-    flash_stm32_elf(elf, name)
+    selected = program or BASE_MODE
+    available = list_modes(cube_dir)
+    if selected not in available:
+        raise typer.BadParameter(f"Unknown mode '{selected}'. Available: {', '.join(available) or 'none'}.")
+
+    before = _locate(port)
+    target_port = before.port if before else port
+    _print_target(before, selected, cube_dir if upgrade else None)
+
+    _install(cube_dir, selected)
+    after = _after_flash(target_port, selected)
+    if not upgrade:
+        _print_next_step(after)
+        console.print()
+        return
+    _upgrade(cube_dir, after, target_port)
+
+
+def _locate(port: str | None) -> BoardSummary | None:
+    try:
+        return find_target(port)
+    except AmbiguousTargetError as error:
+        console.print(f"\n  [red]{error}.[/red]\n")
+        raise typer.Exit(1) from error
+
+
+def _install(cube_dir: Path, mode: str) -> None:
+    elf = ensure_built(cube_dir, mode)
+    flash_stm32_elf(elf, mode)
+
+
+def _after_flash(port: str | None, mode: str) -> BoardSummary | None:
+    """Wait for the reboot and show what the board reports now."""
+    console.print("  [cyan]Waiting for the board to start...[/cyan]")
+    after = wait_for_target(port)
+    if after is None:
+        console.print(
+            f"  [yellow]{mode} is flashed, but no TRT board answered on the serial link.[/yellow] "
+            "Check the USB cable / port (trt discover)."
+        )
+        return None
+    console.print(_status_table(after))
+    return after
+
+
+def _upgrade(cube_dir: Path, after: BoardSummary | None, port: str | None) -> None:
+    if after is None or after.hwid_read is None:
+        console.print("\n  [red]Upgrade stopped: the board did not report its HWID after Base Mode was flashed.[/red]\n")
+        raise typer.Exit(1)
+    try:
+        required = mode_for_hwid(cube_dir, after.hwid_read)
+    except ValueError as error:
+        console.print(f"\n  [red]{error}[/red]\n")
+        raise typer.Exit(1) from error
+    if required is None:
+        console.print(
+            f"\n  [yellow]No mode for HWID {format_hwid(after.hwid_read)}: the board stays in Base Mode.[/yellow] "
+            "Check the daughter board (trt list-modes stm32).\n"
+        )
+        raise typer.Exit(1)
+    if required == BASE_MODE:
+        console.print(f"\n  [bold green]MATCH[/bold green] - HWID {format_hwid(after.hwid_read)}: Base Mode is the matching mode.\n")
+        return
+
+    console.print(f"\n  [cyan]Upgrade:[/cyan] HWID {format_hwid(after.hwid_read)} -> {required}")
+    _install(cube_dir, required)
+    final = _after_flash(port or after.port, required)
+    if final is None or final.match is not HwidMatch.MATCH or final.active_mode != required:
+        reported = final.active_mode if final else "nothing"
+        console.print(f"\n  [red]Verification failed: board reports {reported}, expected {required}.[/red]\n")
+        raise typer.Exit(1)
+    console.print(f"\n  [bold green]Upgraded and verified:[/bold green] {required} is active.\n")
+
+
+def _hwid(value: int | None) -> str:
+    return "unknown" if value is None else format_hwid(value)
+
+
+def _print_target(before: BoardSummary | None, selected: str, cube_dir: Path | None) -> None:
+    """Show the target board, the mode to install and what the result will be (information only)."""
+    table = Table(show_header=False, box=None, padding=(0, 2))
+    table.add_column(style="cyan", no_wrap=True)
+    table.add_column()
+    detected = before.hwid_read if before else None
+    if before is None:
+        table.add_row("Target board", "[yellow]no TRT board answered[/yellow] (blank chip or no TRT firmware)")
+    else:
+        table.add_row("Target board", f"{before.board_id}  {escape(before.name)} ({before.family or '?'}, {before.port})")
+    table.add_row("Detected HWID", _hwid(detected))
+    if before is not None:
+        installed = before.active_mode or "none declared"
+        table.add_row("Installed mode", f"{installed}  [dim](expects {_hwid(mode_id(before.active_mode))})[/dim]")
+    table.add_row("Selected mode", f"{selected}  [dim](expects {_hwid(mode_id(selected))})[/dim]")
+    if detected is not None:
+        result = hwid_match(detected, mode_id(selected))
+        style = _STYLE[result]
+        note = " - Base Mode is safe on any hardware" if selected == BASE_MODE and result is not HwidMatch.MATCH else ""
+        table.add_row("After flashing", f"[{style}]{result.value}[/{style}][dim]{note}[/dim]")
+    if cube_dir is not None:
+        then = mode_for_hwid(cube_dir, detected) if detected is not None else None
+        table.add_row("Then (--upgrade)", then or "the mode that matches the HWID read after Base Mode")
     console.print()
+    console.print(table)
+    console.print()
+
+
+def _status_table(summary: BoardSummary) -> Table:
+    table = Table(show_header=False, box=None, padding=(0, 2))
+    table.add_column(style="cyan", no_wrap=True)
+    table.add_column()
+    style = _STYLE[summary.match]
+    table.add_row("Board", f"{summary.board_id} ({summary.family or '?'}, {summary.port})")
+    table.add_row("Mode", summary.active_mode or "none declared")
+    table.add_row(
+        "HWID",
+        f"{_hwid(summary.hwid_read)} / {_hwid(summary.hwid_expected)}  [{style}]{summary.match.value}[/{style}]"
+        "  [dim](read / expected)[/dim]",
+    )
+    return table
+
+
+def _print_next_step(after: BoardSummary | None) -> None:
+    if after is not None and after.match is HwidMatch.MISMATCH:
+        running = "Base Mode is running" if after.active_mode == BASE_MODE else f"{after.active_mode} does not match the HWID"
+        console.print(
+            f"  {running}. Install the matching mode: [cyan]trt board update {after.board_id}[/cyan] "
+            "(or [cyan]trt flash stm32 --upgrade[/cyan])"
+        )
 
 
 def flash_stm32_elf(elf: Path, name: str) -> None:
@@ -75,26 +228,6 @@ def flash_stm32_elf(elf: Path, name: str) -> None:
     console.print(f"  [cyan]Flashing[/cyan] {name}: {elf}")
     run_checked([programmer, "-c", "port=SWD", "-w", str(elf), "-v", "-rst"], "Flashing failed")
     console.print(f"\n  [bold green]{name} flashed successfully.[/bold green]")
-
-
-def _select_artifact(cube_dir: Path, program: str | None) -> tuple[Path, str]:
-    if program is None:
-        manifest = cube_dir / ARTIFACTS_SUBDIR / LATEST_MANIFEST
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-            name, elf = str(data.get("mode") or data["program"]), Path(data["elf"])
-        except (OSError, ValueError, KeyError) as error:
-            console.print("\n  [red]No STM32 build found.[/red] Run: trt build stm32 <mode>\n")
-            raise typer.Exit(1) from error
-    else:
-        name, elf = program, artifact_path(cube_dir, program)
-
-    if not elf.is_file():
-        built = sorted(p.name for p in (cube_dir / ARTIFACTS_SUBDIR).glob("mode_*") if p.is_dir())
-        hint = f"Built: {', '.join(built)}." if built else f"Available modes: {', '.join(list_modes(cube_dir))}."
-        console.print(f"\n  [red]No built firmware for {name}.[/red] {hint} Run: trt build stm32 {name}\n")
-        raise typer.Exit(1)
-    return elf, name
 
 
 def _flash_platformio(port: str | None, project_dir: Path | None) -> None:

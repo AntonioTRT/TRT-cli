@@ -119,6 +119,41 @@ def artifact_path(cube_dir: Path, program: str) -> Path:
     return cube_dir / ARTIFACTS_SUBDIR / program / f"{program}.elf"
 
 
+# Everything compiled into an STM32 image, relative to the CubeIDE project (see its CMakeLists.txt).
+_SOURCE_DIRS = ("Sources", "Startup", "../../trt-core/core", "../../trt-core/modules", "../../boards/stm32/runtime")
+_SOURCE_FILES = ("CMakeLists.txt", "cubeide-gcc.cmake", "STM32L073RZTX_FLASH.ld")
+_SOURCE_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".s", ".S"}
+
+
+def _newest_source_mtime(cube_dir: Path) -> float:
+    newest = 0.0
+    for name in _SOURCE_FILES:
+        path = cube_dir / name
+        if path.is_file():
+            newest = max(newest, path.stat().st_mtime)
+    for folder in _SOURCE_DIRS:
+        root = cube_dir / folder
+        if root.is_dir():
+            for path in root.rglob("*"):
+                if path.suffix in _SOURCE_SUFFIXES and path.is_file():
+                    newest = max(newest, path.stat().st_mtime)
+    return newest
+
+
+def artifact_is_current(cube_dir: Path, mode: str) -> bool:
+    """True when the stored build of ``mode`` exists and is newer than every source compiled into it."""
+    elf = artifact_path(cube_dir, mode)
+    return elf.is_file() and elf.stat().st_mtime >= _newest_source_mtime(cube_dir)
+
+
+def ensure_built(cube_dir: Path, mode: str) -> Path:
+    """Return the .elf of ``mode``, building it first when it is missing or older than its sources."""
+    if artifact_is_current(cube_dir, mode):
+        console.print(f"  [dim]Using the up-to-date build of {mode}.[/dim]")
+        return artifact_path(cube_dir, mode)
+    return build_stm32_mode(cube_dir, mode)
+
+
 @app.command("stm32", help="Build an STM32 mode (with TRT-Core) without flashing")
 def build_stm32(
     program: str = typer.Argument(..., metavar="MODE", help="Mode name, e.g. mode_0002_analog"),
@@ -137,7 +172,7 @@ def build_stm32(
     if not _MODE_NAME.match(program) or program not in available:
         raise typer.BadParameter(f"Unknown mode '{program}'. Available: {', '.join(available) or 'none'}.")
     build_stm32_mode(cube_dir, program)
-    console.print("  Flash it with: trt flash stm32\n")
+    console.print(f"  Flash it with: trt flash stm32 {program}\n")
 
 
 def build_stm32_mode(cube_dir: Path, program: str) -> Path:

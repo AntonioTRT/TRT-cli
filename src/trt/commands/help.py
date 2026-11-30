@@ -113,6 +113,23 @@ def show_help() -> None:
     )
     _text("[dim]trt board update 201 --check only reports: exit 0 = MATCH, 1 = MISMATCH.[/dim]")
 
+    _section("Installing firmware (STM32)")
+    _rows(
+        [
+            ("Flash", "trt flash stm32"),
+            ("", "Install Base Mode (mode_0000_base) over ST-LINK. First"),
+            ("", "programming, manufacturing, recovery: safe on any HWID."),
+            ("Update", "trt board update <address>"),
+            ("", "Running board: read its HWID, install the matching mode."),
+            ("Flash + Upgrade", "trt flash stm32 --upgrade"),
+            ("", "Install Base Mode, read the HWID, then install and verify"),
+            ("", "the matching mode. Quickest path for a development board."),
+        ]
+    )
+    _text("Before flashing, trt shows the detected HWID, the selected mode and")
+    _text("whether they will MATCH; afterwards it reads the board back. Nothing is")
+    _text("blocked: a MISMATCH is reported, and Base Mode is always a safe state.")
+
     _section("Heartbeat")
     _text("Every running TRT board sends a HEARTBEAT about once per second.")
     _text("A heartbeat confirms that:")
@@ -167,7 +184,8 @@ def show_help() -> None:
         [
             ("  trt list-modes stm32 [hwid]", "Modes that can be built; add a HWID (0x02) for details"),
             ("  trt build stm32 <mode>", "Build one mode, no flashing"),
-            ("  trt flash stm32 [mode]", "Flash the latest (or named) build"),
+            ("  trt flash stm32 [--upgrade]", "Base Mode (+ the HWID's mode), see above"),
+            ("  trt flash stm32 <mode>", "Install one named mode (development)"),
             ("  trt flash stm32 --platformio", "Legacy PlatformIO build and upload"),
             ("  trt stm32 test", "Protocol self-test of an STM32 board"),
         ]

@@ -58,13 +58,13 @@ def list_modes_stm32(
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from error
-    mode = next((name for name in modes if mode_id(name) == number), None)
-    if mode is None:
+    found = next((name for name in modes if mode_id(name) == number), None)
+    if found is None:
         typer.echo(f"No mode for HWID {format_hwid(number)} (0x{number:02X}). Run: trt list-modes stm32", err=True)
         raise typer.Exit(1)
-    typer.echo(f"Mode: {mode}")
+    typer.echo(f"Mode: {found}")
     typer.echo(f"HWID: {format_hwid(number)}")
     typer.echo(f"Hex : 0x{number:02X}")
     typer.echo()
     typer.echo("Description:")
-    typer.echo(mode_description(cube_dir, mode) or "(no description: add a '// @mode-description:' line to the mode file)")
+    typer.echo(mode_description(cube_dir, found) or "(no description: add a '// @mode-description:' line to the mode file)")

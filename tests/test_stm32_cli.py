@@ -392,59 +392,7 @@ def test_build_reports_missing_toolchain(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert called == []
 
 
-def test_flash_defaults_to_most_recent_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    cube_dir = _cubeide_project(tmp_path)
-    called = _fake_toolchain(
-        monkeypatch, {"cmake", "arm-none-eabi-gcc", "STM32_Programmer_CLI"}
-    )
-    assert _build("mode_0012_blink", tmp_path).exit_code == 0
-    assert _build("mode_0002_analog", tmp_path).exit_code == 0
-    called.clear()
-    result = _flash(tmp_path)
-    assert result.exit_code == 0, result.stdout
-    assert len(called) == 1
-    assert called[0][0] == "STM32_Programmer_CLI"
-    assert str(cube_dir / "artifacts" / "mode_0002_analog" / "mode_0002_analog.elf") in called[0]
-
-
-def test_flash_named_program_uses_that_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    cube_dir = _cubeide_project(tmp_path)
-    called = _fake_toolchain(
-        monkeypatch, {"cmake", "arm-none-eabi-gcc", "STM32_Programmer_CLI"}
-    )
-    assert _build("mode_0012_blink", tmp_path).exit_code == 0
-    assert _build("mode_0002_analog", tmp_path).exit_code == 0
-    called.clear()
-    result = _flash(tmp_path, "mode_0012_blink")
-    assert result.exit_code == 0, result.stdout
-    assert str(cube_dir / "artifacts" / "mode_0012_blink" / "mode_0012_blink.elf") in called[0]
-
-
-def test_flash_without_any_build_points_to_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _cubeide_project(tmp_path)
-    called = _fake_toolchain(monkeypatch, {"STM32_Programmer_CLI"})
-    result = _flash(tmp_path)
-    assert result.exit_code == 1
-    assert "trt build stm32" in result.stdout
-    assert called == []
-
-
-def test_flash_unbuilt_program_does_not_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _cubeide_project(tmp_path)
-    called = _fake_toolchain(monkeypatch, {"cmake", "arm-none-eabi-gcc", "STM32_Programmer_CLI"})
-    result = _flash(tmp_path, "mode_0012_blink")
-    assert result.exit_code == 1
-    assert "trt build stm32 mode_0012_blink" in result.stdout
-    assert called == []
-
-
-def test_flash_requires_programmer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _cubeide_project(tmp_path)
-    _fake_toolchain(monkeypatch, {"cmake", "arm-none-eabi-gcc"})
-    assert _build("mode_0012_blink", tmp_path).exit_code == 0
-    result = _flash(tmp_path)
-    assert result.exit_code == 1
-    assert "STM32_Programmer_CLI not found" in result.stdout
+# The CubeIDE flash workflow (Base Mode, --upgrade, named modes) is tested in test_flash_workflow.py.
 
 
 def test_discovery_handshakes_and_persists_stm32_port(
