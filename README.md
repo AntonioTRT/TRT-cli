@@ -237,9 +237,8 @@ mypy src                               # type check: must pass
 ```
 
 A plain `pytest` never opens a serial port: tests marked `hardware` are deselected, and every other
-test runs with no serial ports and a temporary board cache (`tests/conftest.py`). CI
-(`.github/workflows/ci.yml`) runs lint, type check, tests and a wheel build on Windows, Linux and
-macOS. To add a command, see [docs/adding-commands.md](docs/adding-commands.md).
+test runs with no serial ports and a temporary board cache (`tests/conftest.py`).
+To add a command, see [docs/adding-commands.md](docs/adding-commands.md).
 
 Code layout (dependencies point downwards):
 
@@ -268,7 +267,7 @@ Known limitations:
 - `trt lcd`, `trt led`, `trt protocol` and the board peripheral commands (`gpio`, `pwm`, `adc`, `dac`,
   `i2c`, `spi`, `debug`, ...) are simulated and hidden from the help screens.
 - `trt update` (self-update) only reports the installed version for now.
-- Hardware runs are on Windows; Linux and macOS are covered by the CI test suite but not yet by a
+- Hardware runs are on Windows; Linux and macOS are covered by the test suite but not yet by a
   run against a real board.
 - Milestone reservations: TRT-core `docs/release-1.0-readiness.md`.
 

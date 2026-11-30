@@ -60,7 +60,6 @@ for the CLI itself.
 - `pytest` runs without hardware; `pytest -m hardware` runs against a real board
   (`TRT_TEST_BOARD` selects the address).
 - Console-safety tests (cp1252 and ASCII consoles) and `trt stm32 test` discovery tests.
-- CI on Windows, Linux and macOS: ruff, mypy, pytest and a wheel build.
 
 ## Packaging improvements
 
@@ -74,7 +73,7 @@ for the CLI itself.
 - `trt board update` supports STM32 over SWD only.
 - `trt update` (self-update) reports the installed version; it does not check GitHub releases yet.
 - Hardware validation was done on Windows with an STM32 NUCLEO-L073RZ; Linux and macOS are covered
-  by CI tests only. Arduino and ESP32 are not validated with this release.
+  by the automated tests only. Arduino and ESP32 are not validated with this release.
 - Firmware-side reservations are listed in TRT-core `docs/release-1.0-readiness.md`.
 - Simulated or outdated commands are hidden from help: `lcd`, `led`, `protocol`, and the board
   peripheral commands (`gpio`, `pwm`, `adc`, `dac`, `i2c`, `spi`, ...).

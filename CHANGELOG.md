@@ -32,7 +32,7 @@ Requires Python 3.13+. Firmware-side reservations: TRT-core `docs/release-1.0-re
   runs against a real board (`TRT_TEST_BOARD` selects the address).
 - Console-safety tests: no non-ASCII output strings, and the help and status screens run under cp1252
   and ASCII consoles.
-- CI workflow (Windows, Linux, macOS): ruff, mypy, pytest, wheel build. Project URLs in the metadata.
+- Project URLs in the package metadata.
 
 ### Changed
 
@@ -72,7 +72,7 @@ board peripheral commands `gpio`, `pwm`, `adc`, `dac`, `i2c`, `spi`, `debug`, `m
 
 - `trt board update` supports STM32 over SWD only (one ST-LINK at a time).
 - `trt update` (self-update) reports the installed version; checking GitHub releases is not implemented.
-- Hardware validation was done on Windows; Linux and macOS are covered by CI tests only.
+- Hardware validation was done on Windows; Linux and macOS are covered by the automated tests only.
 
 ## History before 1.0.0
 
