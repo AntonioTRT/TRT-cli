@@ -100,6 +100,7 @@ app = typer.Typer(
     invoke_without_command=True,
     no_args_is_help=False,
     rich_markup_mode="rich",
+    add_completion=False,  # keep the --install-completion options out of the top of `trt --help`
     pretty_exceptions_show_locals=False,
 )
 
@@ -117,7 +118,7 @@ app.add_typer(
     help=_described("board", "Inspect and update one board: info, hwid, mode, update, listen, queries"),
 )
 app.add_typer(build_app, name="build", rich_help_panel=DEVELOPMENT, help=_described("build", "Build a mode firmware image (no flashing)"))
-app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Flash a previously built firmware"))
+app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Flash TRT-Core + a mode over SWD: first programming of a blank board, recovery"))
 app.add_typer(modes_app, name="list-modes", rich_help_panel=DEVELOPMENT, help=_described("list-modes", "List the modes that can be built"))
 # Former name, kept as a hidden alias.
 app.add_typer(modes_app, name="list-programs", hidden=True, help="Alias of list-modes")

@@ -15,7 +15,6 @@ Every `trt` command, its options, output and exit codes, for TRT-CLI 1.0.0 (Vers
 - [Hidden commands](#hidden-commands)
 - [Exit codes](#exit-codes)
 - [Files and environment](#files-and-environment)
-- [Shell completion](#shell-completion)
 
 ---
 
@@ -377,12 +376,3 @@ Callable, but not shown by `trt`, `trt --help`, `trt help` or `trt board --help`
 | `%USERPROFILE%\.trt\boards.json` (`~/.trt/boards.json`) | Saved connections (address -> port, baud rate) from `trt discover` |
 | `TRT_CLI_BOARD_CACHE` | Use another file for the saved connections |
 | `TRT-core/TRT-stm32/am modulation/build/`, `artifacts/` | Build output of `trt build stm32` (git-ignored) |
-
----
-
-## Shell completion
-
-```powershell
-trt --install-completion     # install for the current shell
-trt --show-completion        # print the script to install it manually
-```
