@@ -131,6 +131,28 @@ def board_listen(
     run_listen(board_id)
 
 
+@board_app.command(
+    "hwid-pins",
+    rich_help_panel=QUERY_PANEL,
+    help="Development: which pins carry the HWID and how it is read (no ADDRESS needed)",
+)
+def board_hwid_pins() -> None:
+    from trt.core.modes import HWID_BITS, HWID_PINS
+
+    typer.echo("HWID Pins\n")
+    typer.echo("Bit  Pin  MCU")
+    typer.echo("-" * 15)
+    for index, (pin, mcu) in enumerate(HWID_PINS):
+        typer.echo(f"{HWID_BITS - 1 - index:<4} {pin:<4} {mcu}")
+    typer.echo(f"\nRead order: {' '.join(pin for pin, _ in HWID_PINS)} (most significant bit first)")
+    typer.echo("Example:    0010 -> mode_0002_analog")
+    typer.echo("\nRules:")
+    typer.echo("  VCC = 1, GND or open = 0 (internal pull-downs)")
+    typer.echo("  Read once at boot: 3 identical samples, before the mode touches any pin")
+    typer.echo("  A new daughter board needs a reset (or: trt board update ADDRESS)")
+    typer.echo("\nSee: trt list-modes stm32 (HWID -> mode)")
+
+
 # Read-only queries: each asks the board for one value it already knows (see BoardQueryService).
 _QUERY_HELP = {
     "id": "Show the board address the board replies with",

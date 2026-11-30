@@ -1,4 +1,4 @@
-"""Mode discovery commands: `trt list-modes <platform>`."""
+"""Mode discovery commands: `trt list-modes <platform> [HWID]`."""
 
 from __future__ import annotations
 
@@ -6,13 +6,31 @@ from pathlib import Path
 
 import typer
 
-from trt.commands.build import list_modes, resolve_cubeide_dir
+from trt.commands.build import list_modes, mode_description, resolve_cubeide_dir
+from trt.core.modes import format_hwid, mode_id, parse_hwid_selector
 
 app = typer.Typer(help="List the modes that can be built for a platform", no_args_is_help=True)
 
+_ACRONYMS = {"i2c", "spi", "led", "lcd", "adc", "dac", "pwm", "usb"}
 
-@app.command("stm32", help="List STM32 modes (Sources/modes/mode_<ID>_<name>.c)")
+
+def _display_name(mode: str) -> str:
+    """mode_0005_display_i2c -> 'Display I2C' (derived from the registry name, never typed twice)."""
+    words = mode.split("_")[2:]
+    return " ".join(word.upper() if word in _ACRONYMS else word.capitalize() for word in words)
+
+
+@app.command(
+    "stm32",
+    help=(
+        "List STM32 modes (Sources/modes/mode_<ID>_<name>.c) with their HWID. Give a HWID to see what that "
+        "mode does: 0x02, 0b0010, 0010 (pin pattern) or 0002 (mode number)."
+    ),
+)
 def list_modes_stm32(
+    hwid: str | None = typer.Argument(
+        None, metavar="[HWID]", help="Show one mode: 0x02 (hex), 0b0010 or 0010 (pins), 0002 (mode number)"
+    ),
     project_dir: Path | None = typer.Option(
         None,
         "--project-dir",
@@ -23,9 +41,30 @@ def list_modes_stm32(
         readable=True,
     ),
 ) -> None:
-    modes = list_modes(resolve_cubeide_dir(project_dir))
+    cube_dir = resolve_cubeide_dir(project_dir)
+    modes = list_modes(cube_dir)
     if not modes:
         typer.echo("No STM32 modes found in Sources/modes.", err=True)
         raise typer.Exit(1)
-    for mode in modes:
-        typer.echo(mode)
+    if hwid is None:
+        typer.echo(f"{'MODE':<6} {'HWID':<8} {'HEX':<5} NAME")
+        typer.echo("-" * 40)
+        for mode in modes:
+            number = mode_id(mode) or 0
+            typer.echo(f"{number:04d}   0b{format_hwid(number)}   0x{number:02X}  {_display_name(mode)}")
+        return
+    try:
+        number = parse_hwid_selector(hwid)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
+    mode = next((name for name in modes if mode_id(name) == number), None)
+    if mode is None:
+        typer.echo(f"No mode for HWID {format_hwid(number)} (0x{number:02X}). Run: trt list-modes stm32", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Mode: {mode}")
+    typer.echo(f"HWID: {format_hwid(number)}")
+    typer.echo(f"Hex : 0x{number:02X}")
+    typer.echo()
+    typer.echo("Description:")
+    typer.echo(mode_description(cube_dir, mode) or "(no description: add a '// @mode-description:' line to the mode file)")

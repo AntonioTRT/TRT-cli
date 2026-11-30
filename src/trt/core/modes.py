@@ -63,3 +63,32 @@ def format_hwid(hwid: int | None) -> str:
     if hwid is None:
         return "-" * HWID_BITS
     return format(hwid, f"0{HWID_BITS}b")
+
+
+# HWID ID pins of the NUCLEO-L073RZ carrier, most significant bit first (HWID bit 3 .. bit 0), as
+# (Arduino pin, MCU pin). Source of truth: TRT-core docs/hwid-and-firmware-update.md, "HWID hardware".
+HWID_PINS: tuple[tuple[str, str], ...] = (("D6", "PB10"), ("D5", "PB4"), ("D4", "PB5"), ("D3", "PB3"))
+
+
+def parse_hwid_selector(text: str) -> int:
+    """HWID (= mode ID) from user text: 0x02 (hex), 0b0010 (binary), 0010 (pin pattern) or 0002 (mode number).
+
+    Plain digits made only of 0 and 1 are the binary pin pattern shown by `trt boards` (0010 -> 2);
+    any other plain digits are the decimal mode number of the file name (0002 -> 2, 0012 -> 12).
+    Raises ValueError for anything else or a value outside the HWID range.
+    """
+    value = text.strip().lower()
+    try:
+        if value.startswith("0x"):
+            number = int(value[2:], 16)
+        elif value.startswith("0b"):
+            number = int(value[2:], 2)
+        elif value.isdigit():
+            number = int(value, 2 if set(value) <= {"0", "1"} else 10)
+        else:
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"'{text}' is not a HWID: use 0x02, 0b0010, 0010 or the mode number 0002") from None
+    if not 0 <= number < 1 << HWID_BITS:
+        raise ValueError(f"HWID {text} is out of range (0..{(1 << HWID_BITS) - 1})")
+    return number

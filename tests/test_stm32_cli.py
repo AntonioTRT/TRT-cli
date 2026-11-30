@@ -509,7 +509,8 @@ def test_list_modes_discovers_every_mode_file(tmp_path: Path) -> None:
         app, ["list-modes", "stm32", "--project-dir", str(tmp_path / "TRT-stm32")]
     )
     assert result.exit_code == 0, result.output
-    assert result.stdout.split() == ["mode_0002_analog", "mode_0004_encoder", "mode_0012_blink"]
+    rows = [line.split()[0] for line in result.stdout.splitlines()[2:]]
+    assert rows == ["0002", "0004", "0012"]  # one table row per mode file, sorted by mode ID
 
 
 def test_list_modes_fails_when_no_modes(tmp_path: Path) -> None:

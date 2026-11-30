@@ -179,7 +179,7 @@ the TRT-core repository (`TRT-core/TRT-stm32/am modulation`). The CLI finds it w
 next to TRT-CLI or when you run the command from inside TRT-core; otherwise pass `--project-dir PATH`.
 
 ```powershell
-trt list-modes stm32                  # mode_0000_base, mode_0002_analog, ..., mode_0012_blink
+trt list-modes stm32                  # table: mode, HWID, hex, name  (add 0x02 for details)
 trt build stm32 mode_0002_analog      # build only
 trt flash stm32                       # flash the latest build (verify + reset)
 trt board update 201                  # or let the CLI pick, build, flash and verify the mode

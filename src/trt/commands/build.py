@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -39,6 +40,15 @@ def list_modes(cube_dir: Path) -> list[str]:
     return sorted(
         path.stem for path in (cube_dir / MODES_SUBDIR).glob("mode_*.c") if _MODE_NAME.match(path.stem)
     )
+
+
+MODE_DESCRIPTION_TAG = re.compile(r"^\s*//\s*@mode-description:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def mode_description(cube_dir: Path, mode: str) -> str | None:
+    """What a mode does, from the `// @mode-description: ...` line in its own source file (None if absent)."""
+    match = MODE_DESCRIPTION_TAG.search((cube_dir / MODES_SUBDIR / f"{mode}.c").read_text(encoding="utf-8"))
+    return match.group(1) if match else None
 
 
 def mode_macro(mode: str) -> str:

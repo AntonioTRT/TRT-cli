@@ -165,7 +165,7 @@ def show_help() -> None:
     console.print("[bold]  Development[/bold]  [dim](STM32 firmware; trt board update runs these for you)[/dim]")
     _rows(
         [
-            ("  trt list-modes stm32", "Modes that can be built"),
+            ("  trt list-modes stm32 [hwid]", "Modes that can be built; add a HWID (0x02) for details"),
             ("  trt build stm32 <mode>", "Build one mode, no flashing"),
             ("  trt flash stm32 [mode]", "Flash the latest (or named) build"),
             ("  trt flash stm32 --platformio", "Legacy PlatformIO build and upload"),

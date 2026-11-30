@@ -145,6 +145,16 @@ trt board mode 201        #   201  mode: mode_0002_analog
 `hwid` sends HWID (`0x000B`); `mode` sends ACTIVE_MODE (`0x000A`). `trt board active-program` is a
 hidden alias of `mode`.
 
+### trt board hwid-pins
+
+```powershell
+trt board hwid-pins       # development only; needs no address and no board
+```
+
+Prints which pins carry the HWID (bit 3 = D6/PB10, bit 2 = D5/PB4, bit 1 = D4/PB5, bit 0 = D3/PB3),
+the read order, and the rules (VCC = 1, GND or open = 0, read once at boot with 3 identical samples).
+Source of truth: TRT-core `docs/hwid-and-firmware-update.md` (a test compares the pin table with it).
+
 ### trt board update
 
 ```powershell
@@ -270,13 +280,24 @@ install folder: `C:\ST\STM32CubeIDE_*` (Windows), `/opt/st/stm32cubeide_*` or `~
 ### trt list-modes stm32
 
 ```powershell
-trt list-modes stm32 [--project-dir PATH]
+trt list-modes stm32 [HWID] [--project-dir PATH]
 ```
 
-Prints the modes, one per line (`Sources/modes/mode_<ID>_<name>.c`): `mode_0000_base`,
-`mode_0002_analog`, `mode_0003_keypad`, `mode_0004_encoder`, `mode_0005_display_i2c`,
-`mode_0006_display_spi`, `mode_0007_led`, `mode_0012_blink`. Exit 1 if none is found.
-`trt list-programs` is a hidden alias.
+Without `HWID`, prints one table row per mode file (`Sources/modes/mode_<ID>_<name>.c`):
+
+```text
+MODE   HWID     HEX   NAME
+0002   0b0010   0x02  Analog
+0007   0b0111   0x07  LED
+```
+
+With a `HWID`, shows that mode and what it does: `trt list-modes stm32 0x02`. Accepted forms:
+`0x02` (hex), `0b0010` (binary), `0010` (pin pattern, as `trt boards` prints it) and `0002` (the mode
+number from the file name; plain digits other than 0/1 are decimal). Exit 1 if no mode has that HWID,
+2 if the text is not a HWID. Exit 1 if no mode file is found. `trt list-programs` is a hidden alias.
+
+The description comes from the mode itself: the `// @mode-description: ...` line in its
+`mode_<ID>_<name>.c` (TRT-core). A new mode file appears in the table and the lookup with no CLI change.
 
 ### trt build stm32
 
