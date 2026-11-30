@@ -287,6 +287,35 @@ The following remain outside the current 1.0.0 hardware-validated slice:
 - `trt board update` for Arduino and ESP32 (today STM32 over SWD only)
 - GitHub release checking in `trt update`
 
+### Design direction (agreed review, not implemented)
+
+**Modes on every platform.** Mode IDs, `mode_<ID>_<name>` names, HWID parsing and the table / lookup
+rendering are already platform-neutral (`trt.core.modes`). Only *where the files are* is STM32-specific
+(`Sources/modes` under the CubeIDE project, `resolve_cubeide_dir`, `list-modes stm32`). Arduino and ESP32
+have no mode layout yet (one sketch per project). Before adding them: give each platform the same
+`mode_<ID>_<name>.<c|cpp|ino>` files carrying a `// @mode-description:` line, and replace the STM32
+path logic by a small per-platform "mode source" (directory resolver + file suffixes) feeding the same
+`list_modes` / `mode_description`. The table and lookup code does not change.
+
+**TRT-Core as the source of truth for pins.** `HWID_PINS` in `core/modes.py` is the one CLI-held copy and
+must go. Each platform already has a board profile header (`boards/<platform>/runtime/<platform>_board_profile.h`,
+today `kBoardId`). Put the pin mappings next to the code that uses them, tagged like mode descriptions:
+`// @hwid-pins: D3=PB3 D4=PB5 D5=PB4 D6=PB10` and `// @board-id-pins: ...`. One reader in the CLI serves
+`trt board hwid-pins [--platform P]` and a future `trt board board-id-pins`; no second table. A live
+"read the pins from the connected board" protocol query is possible later but needs a board and an
+address, so the static tag comes first. Arduino and ESP32 need profile headers with real pins first
+(their HWID is not implemented; ESP32 GPIOs are undecided).
+
+**Reset and Service.** `reset` = software reboot into the normal mode; `service` = reboot into Base Mode
+alone, once. Recommended: two protocol commands (RESET, ENTER_SERVICE) that ACK first and reboot after
+the reply is flushed, through one platform hook (`NVIC_SystemReset`, AVR watchdog, `esp_restart`).
+ENTER_SERVICE first stores a one-shot magic word in RAM that survives a software reset (`.noinit` on
+STM32 / AVR, `RTC_NOINIT_ATTR` on ESP32). The launcher checks and clears it at boot and, if set, runs
+Base Mode only, the same path as the HWID-mismatch fallback; RUNTIME then reports a service state.
+A power cycle or `trt board reset` always returns to the normal mode, so a board cannot be locked in
+service. Avoid a nonvolatile flag as the default (stuck-in-service risk). The hidden `board reset` /
+`board reboot` today only drive the simulator.
+
 
 ---
 
