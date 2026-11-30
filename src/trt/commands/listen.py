@@ -1,24 +1,74 @@
-"""Listen command - passively print asynchronous messages from TRT boards."""
+"""Listen command - show live heartbeat status for connected TRT boards."""
 
 from __future__ import annotations
 
 import threading
+import time
+from dataclasses import dataclass
 
 import typer
 from rich.console import Console
+from rich.live import Live
+from rich.table import Table
+from rich.text import Text
 
 from trt.commands.console_io import discard_stdout, stdout_closed
 from trt.services.listen_service import ListenService, describe_frame
-from trt.transport.frame_reader import ReceivedFrame
+from trt.transport.frame_reader import EVENT_HEARTBEAT, ReceivedFrame
 
 console = Console()
+_BOARD_TIMEOUT_S = 5.0
+_PULSE_BRIGHT_S = 0.25
+
+
+@dataclass
+class BoardHeartbeat:
+    hwid: str = "--"
+    message: str = ""
+    last_seen: float = 0.0
+    last_heartbeat: float = 0.0
+    last_heartbeat_sequence: int | None = None
+
+
+def _heartbeat_table(boards: dict[int, BoardHeartbeat], now: float) -> Table:
+    table = Table(title="TRT heartbeat monitor")
+    table.add_column("Board", width=5, min_width=5, max_width=5, no_wrap=True)
+    table.add_column("HWID", width=4, min_width=4, max_width=4, no_wrap=True)
+    table.add_column("Message", width=18, min_width=18, max_width=18, no_wrap=True)
+    for board_id, status in sorted(boards.items()):
+        color = "bright_red" if now - status.last_heartbeat < _PULSE_BRIGHT_S else "dark_red"
+        table.add_row(str(board_id), status.hwid, Text(status.message, style=color))
+    return table
+
+
+def _remove_stale_boards(boards: dict[int, BoardHeartbeat], now: float) -> None:
+    stale = [board_id for board_id, status in boards.items() if now - status.last_seen >= _BOARD_TIMEOUT_S]
+    for board_id in stale:
+        del boards[board_id]
+
+
+def _update_board_status(boards: dict[int, BoardHeartbeat], frame: ReceivedFrame, now: float) -> None:
+    status = boards.get(frame.board_id)
+    if status is None:
+        status = BoardHeartbeat()
+        boards[frame.board_id] = status
+
+    is_heartbeat = frame.is_event and frame.command == EVENT_HEARTBEAT
+    if is_heartbeat:
+        if len(frame.payload) == 2:
+            status.hwid = f"{int.from_bytes(frame.payload, byteorder='big'):04X}"
+        # HeartbeatService starts its sequence at 1 on firmware boot.
+        is_power_on = frame.sequence_id == 1 and status.last_heartbeat_sequence not in (0, 1)
+        status.message = "HEARTBEAT POWER-ON" if is_power_on else "HEARTBEAT"
+        status.last_heartbeat_sequence = frame.sequence_id
+        status.last_heartbeat = now
+    else:
+        status.message = describe_frame(frame)
+    status.last_seen = now
 
 
 def run_listen(board_id: str | None = None) -> None:
-    """Print every message received from TRT boards until Ctrl+C.
-
-    Used by ``trt listen`` (all boards) and ``trt board listen <address>`` (one board).
-    """
+    """Show one live row per board until Ctrl+C."""
     wanted: int | None = None
     if board_id is not None:
         try:
@@ -32,42 +82,66 @@ def run_listen(board_id: str | None = None) -> None:
         console.print("\n  [yellow]No serial ports found.[/yellow]\n")
         raise typer.Exit(1)
 
+    boards: dict[int, BoardHeartbeat] = {}
+    errors: list[tuple[str, Exception]] = []
     lock = threading.Lock()
     stop = threading.Event()
-    output_closed = threading.Event()
+    worker_done = threading.Event()
+    opened_ports: list[int] = []
+    worker_errors: list[Exception] = []
 
-    def emit(text: str, markup: bool) -> None:
-        # Runs in reader threads. If the output pipe closes (`trt listen | grep -m1 HEARTBEAT`),
-        # stop listening instead of crashing the thread.
+    def on_frame(_port: str, frame: ReceivedFrame) -> None:
+        now = time.monotonic()
         with lock:
-            if output_closed.is_set():
-                return
-            try:
-                console.print(text, markup=markup, highlight=False)
-            except OSError:
-                if not stdout_closed():
-                    raise
-                output_closed.set()
-                stop.set()
-
-    def on_frame(port: str, frame: ReceivedFrame) -> None:
-        emit(f"Board {frame.board_id}: {describe_frame(frame)}", markup=False)
+            _update_board_status(boards, frame, now)
 
     def on_error(port: str, error: Exception) -> None:
-        emit(f"  [dim]{port}: {error}[/dim]", markup=True)
+        with lock:
+            errors.append((port, error))
+
+    def listen_worker() -> None:
+        try:
+            opened_ports.append(service.listen(on_frame, stop, board_id=wanted, on_error=on_error))
+        except (OSError, RuntimeError, ValueError) as error:
+            worker_errors.append(error)
+        finally:
+            worker_done.set()
 
     target = f"board {wanted}" if wanted is not None else "all boards"
     console.print(f"\n  Listening to {target} on {', '.join(service.ports)}  [dim](Ctrl+C to stop)[/dim]\n")
 
+    worker = threading.Thread(target=listen_worker, daemon=True)
+    worker.start()
     try:
-        opened = service.listen(on_frame, stop, board_id=wanted, on_error=on_error)
+        with Live(_heartbeat_table(boards, time.monotonic()), console=console, refresh_per_second=10) as live:
+            while not worker_done.wait(0.1):
+                with lock:
+                    _remove_stale_boards(boards, time.monotonic())
+                    live.update(_heartbeat_table(boards, time.monotonic()), refresh=True)
+            worker.join()
+            with lock:
+                _remove_stale_boards(boards, time.monotonic())
+                live.update(_heartbeat_table(boards, time.monotonic()), refresh=True)
     except KeyboardInterrupt:
         stop.set()
+        worker.join(timeout=1.0)
         console.print("\n  Stopped.\n")
         return
-    if output_closed.is_set():
+    except OSError:
+        if not stdout_closed():
+            raise
+        stop.set()
+        worker.join(timeout=1.0)
         discard_stdout()
-        raise typer.Exit(0)
-    if opened == 0:
+        raise typer.Exit(0) from None
+    finally:
+        stop.set()
+        worker.join(timeout=1.0)
+
+    if worker_errors:
+        raise RuntimeError(f"Heartbeat listener failed: {worker_errors[0]}") from worker_errors[0]
+    for port, error in errors:
+        console.print(f"  [dim]{port}: {error}[/dim]")
+    if opened_ports and opened_ports[0] == 0:
         console.print("  [red]Could not open any serial port.[/red]\n")
         raise typer.Exit(1)

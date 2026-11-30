@@ -16,6 +16,9 @@ _READ_TIMEOUT_S = 0.2
 def describe_frame(frame: ReceivedFrame) -> str:
     """Return a one-line description of a received frame."""
     if frame.is_event and frame.command == EVENT_HEARTBEAT:
+        if len(frame.payload) == 2:
+            hwid = int.from_bytes(frame.payload, byteorder="big")
+            return f"HEARTBEAT HWID={hwid:04X}"
         return "HEARTBEAT"
     kind = "EVENT" if frame.is_event else "FRAME"
     text = f"{kind} 0x{frame.command:04X}"

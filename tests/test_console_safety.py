@@ -144,8 +144,8 @@ def test_closed_output_pipe_exits_quietly() -> None:
     assert "Traceback" not in stderr, stderr
 
 
-def test_listen_stops_quietly_when_output_closes(monkeypatch: pytest.MonkeyPatch) -> None:
-    # `trt listen | grep -m1 HEARTBEAT`: printing from the reader thread fails once grep exits.
+def test_listen_stops_quietly_when_live_output_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `trt listen | grep -m1 HEARTBEAT`: refreshing the live table can fail once grep exits.
     import threading
 
     import typer
@@ -160,15 +160,23 @@ def test_listen_stops_quietly_when_output_closes(monkeypatch: pytest.MonkeyPatch
             frame = ReceivedFrame(board_id=201, sequence_id=1, command=0x9001, flags=0x02, payload=b"")
             for _ in range(3):
                 on_frame("COM9", frame)
-            assert stop.is_set()  # the first failed print stopped listening
             return 1
 
-    def broken_print(*args: object, **kwargs: object) -> None:
-        if str(args[0]).startswith("Board"):
+    class BrokenLive:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def update(self, *_args: object, **_kwargs: object) -> None:
             raise OSError(22, "Invalid argument")
 
     monkeypatch.setattr(listen_command, "ListenService", FakeListenService)
-    monkeypatch.setattr(listen_command.console, "print", broken_print)
+    monkeypatch.setattr(listen_command, "Live", BrokenLive)
     monkeypatch.setattr(listen_command, "stdout_closed", lambda: True)
     monkeypatch.setattr(listen_command, "discard_stdout", lambda: None)
     with pytest.raises(typer.Exit) as exit_info:

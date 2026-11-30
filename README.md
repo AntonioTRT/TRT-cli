@@ -104,7 +104,8 @@ HWID: read from hardware / expected by the installed mode
 ```
 
 `trt board update 201` then builds `mode_0002_analog`, flashes it, waits for the reboot and verifies
-`0010 / 0010  MATCH` (about 16 s). `trt listen` prints `Board 201: HEARTBEAT` once per second.
+`0010 / 0010  MATCH` (about 16 s). `trt listen` prints heartbeat HWID when the board reports it,
+and prints `POWER ON` when it receives heartbeat sequence 1 after startup or reset.
 
 Help comes in three levels: `trt` (Quick Start), `trt --help` (all commands grouped by purpose) and
 `trt help` (concepts, MATCH / MISMATCH, workflow, heartbeat). Every command also has
