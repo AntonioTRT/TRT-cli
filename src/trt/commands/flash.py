@@ -23,8 +23,10 @@ from rich.table import Table
 from trt.commands.build import (
     ensure_built,
     ensure_stm32_tools,
+    list_arduino_modes,
     list_modes,
     mode_for_hwid,
+    resolve_arduino_core,
     resolve_cubeide_dir,
     run_checked,
 )
@@ -100,6 +102,47 @@ def flash_stm32(
         console.print()
         return
     _upgrade(cube_dir, after, target_port)
+
+
+@app.command(
+    "arduino",
+    help="Upload a previously built Arduino mode with PlatformIO (default: mode_0000_base).",
+)
+def flash_arduino(
+    board: str = typer.Argument(..., metavar="BOARD", help="PlatformIO board ID, e.g. uno"),
+    program: str = typer.Argument(
+        "mode_0000_base", metavar="[MODE]", help="Mode to upload (default: mode_0000_base)"
+    ),
+    port: str | None = typer.Option(None, "--port", "-p", help="Serial upload port"),
+    project_dir: Path | None = typer.Option(
+        None,
+        "--project-dir",
+        help="Path to the TRT-core repository",
+        exists=True,
+        file_okay=False,
+        dir_okay=True,
+        readable=True,
+    ),
+) -> None:
+    core_dir = resolve_arduino_core(project_dir)
+    available = list_arduino_modes(core_dir)
+    if program not in available:
+        raise typer.BadParameter(f"Unknown Arduino mode '{program}'. Available: {', '.join(available) or 'none'}.")
+
+    command = [
+        sys.executable,
+        str(core_dir / "tools" / "upload.py"),
+        "--mode",
+        program,
+        "--board",
+        board,
+        "--upload-existing",
+    ]
+    if port:
+        command.extend(("--port", port))
+    console.print(f"  [cyan]Building and uploading[/cyan] {program} to {board}")
+    run_checked(command, "Arduino build/upload failed")
+    console.print(f"\n  [bold green]{program} uploaded successfully.[/bold green]\n")
 
 
 def _locate(port: str | None) -> BoardSummary | None:

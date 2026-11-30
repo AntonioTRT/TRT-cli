@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import sys
+
 from trt.core.models import (
     Board,
     BoardCapabilities,
@@ -30,6 +33,11 @@ from trt.repositories.board_cache import SerialConnection, save_serial_connectio
 from trt.repositories.board_repository import BoardRepository
 from trt.services.board_summary import META_FAMILY, mode_metadata, read_mode_state
 from trt.transport.serial_transport import SerialTransport
+
+
+def _discovery_debug(message: str) -> None:
+    if os.environ.get("TRT_PROTOCOL_DEBUG", "").lower() in {"1", "true", "yes", "on"}:
+        print(f"[TRT discovery] {message}", file=sys.stderr, flush=True)
 
 
 class BoardDiscoveryService:
@@ -77,49 +85,61 @@ class BoardDiscoveryService:
         return self.repository.get_all()
 
     def _probe_port(self, port: str) -> Board | None:
-        for candidate_board_id in ("2", "0", "101"):
-            transport = SerialTransport(port=port, baudrate=115200, timeout=1.0)
-            try:
-                if candidate_board_id == "2":
-                    board = self._probe_stm32(transport, candidate_board_id, port)
-                    if board is not None:
-                        return board
+        # Keep one port open across candidates: opening an Uno serial port can reset it.
+        transport = SerialTransport(port=port, baudrate=115200, timeout=1.0)
+        try:
+            for candidate_board_id in ("2", "0", "101"):
+                _discovery_debug(f"PROBE {port}: candidate board ID {candidate_board_id}")
+                try:
+                    if candidate_board_id == "2":
+                        board = self._probe_stm32(transport, candidate_board_id, port)
+                        if board is not None:
+                            return board
+                        continue
+
+                    client = SerialProtocolClient(transport)
+                    info = client.send(BoardInfoRequest(board_id=candidate_board_id))
+                    version = client.send(GetVersionRequest(board_id=info.board_id or candidate_board_id))
+                    capabilities = client.send(GetCapabilitiesRequest(board_id=info.board_id or candidate_board_id))
+                    build = client.send(BuildIdRequest(board_id=info.board_id or candidate_board_id))
+                    # BoardInfoRequest is opcode 0x0003 (BOARD_VERSION), which answers the revision only.
+                    revision = str(info.to_payload().get("board_type", "")) or "-"
+                except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+                    _discovery_debug(
+                        f"REJECT {port}: candidate board ID {candidate_board_id} "
+                        f"probe failed: {type(error).__name__}: {error}"
+                    )
+                    continue
+                board_type = self._read_info_name(transport, info.board_id or candidate_board_id)
+                application = self._read_mode(transport, info.board_id or candidate_board_id)
+
+                if not isinstance(capabilities, GetCapabilitiesResponse):
+                    _discovery_debug(
+                        f"REJECT {port}: candidate board ID {candidate_board_id} "
+                        "did not return a capabilities response"
+                    )
                     continue
 
-                client = SerialProtocolClient(transport)
-                info = client.send(BoardInfoRequest(board_id=candidate_board_id))
-                version = client.send(GetVersionRequest(board_id=info.board_id or candidate_board_id))
-                capabilities = client.send(GetCapabilitiesRequest(board_id=info.board_id or candidate_board_id))
-                build = client.send(BuildIdRequest(board_id=info.board_id or candidate_board_id))
-                # BoardInfoRequest is opcode 0x0003 (BOARD_VERSION), which answers the revision only.
-                revision = str(info.to_payload().get("board_type", "")) or "-"
-            except (OSError, RuntimeError, TimeoutError, ValueError):
-                transport.close()
-                continue
-            board_type = self._read_info_name(transport, info.board_id or candidate_board_id)
-            application = self._read_mode(transport, info.board_id or candidate_board_id)
-            transport.close()
-
-            if not isinstance(capabilities, GetCapabilitiesResponse):
-                continue
-
-            board = self._board_from_payload(
-                DiscoveredBoardPayload(
-                    board_id=info.board_id or candidate_board_id,
-                    board_type=board_type,
-                    revision=revision,
-                    firmware=str(version.to_payload().get("version", "")),
-                    serial=str(build.to_payload().get("build_id", "")),
-                    status=BoardStatus.READY.value,
-                    transport=TransportPayload(transport_type=TransportType.USB.value, port=port),
-                    capabilities=capabilities.capabilities,
-                    build_id=str(build.to_payload().get("build_id", "")),
+                board = self._board_from_payload(
+                    DiscoveredBoardPayload(
+                        board_id=info.board_id or candidate_board_id,
+                        board_type=board_type,
+                        revision=revision,
+                        firmware=str(version.to_payload().get("version", "")),
+                        serial=str(build.to_payload().get("build_id", "")),
+                        status=BoardStatus.READY.value,
+                        transport=TransportPayload(transport_type=TransportType.USB.value, port=port),
+                        capabilities=capabilities.capabilities,
+                        build_id=str(build.to_payload().get("build_id", "")),
+                    )
                 )
-            )
-            board.metadata.update(application)
-            return board
+                board.metadata.update(application)
+                _discovery_debug(f"ACCEPT {port}: registered board ID {board.identity.board_id}")
+                return board
 
-        return None
+            return None
+        finally:
+            transport.close()
 
     @staticmethod
     def _read_mode(transport: SerialTransport, board_id: str) -> dict[str, str]:
@@ -144,6 +164,9 @@ class BoardDiscoveryService:
         try:
             ping = transport.exchange_command(0x0001, board_id)
             if ping.command != 0x8001:
+                _discovery_debug(
+                    f"REJECT {port}: PING response command 0x{ping.command:04X}, expected 0x8001"
+                )
                 return None
 
             discovered_id = str(ping.board_id)
@@ -154,6 +177,10 @@ class BoardDiscoveryService:
             build = transport.exchange_command(0x0007, discovered_id)
             responses = (board_version, info, capabilities_response, firmware, build)
             if any(frame.board_id != ping.board_id or frame.command != 0x8003 for frame in responses):
+                _discovery_debug(
+                    f"REJECT {port}: STM32 probe response did not match board ID "
+                    f"{ping.board_id} and DATA response 0x8003"
+                )
                 return None
 
             info_fields = decode_info_payload(info.payload)
@@ -175,10 +202,11 @@ class BoardDiscoveryService:
             board.metadata.update(application)
             board.metadata[META_FAMILY] = info_fields.get("family", "")
             return board
-        except (OSError, RuntimeError, TimeoutError, ValueError):
+        except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+            _discovery_debug(
+                f"REJECT {port}: system-query probe failed: {type(error).__name__}: {error}"
+            )
             return None
-        finally:
-            transport.close()
 
     def _board_from_payload(self, payload: DiscoveredBoardPayload) -> Board:
         capabilities = payload.capabilities

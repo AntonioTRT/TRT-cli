@@ -50,10 +50,12 @@ _EPILOG = (
     "  [cyan]trt board hwid ADDRESS[/cyan]            HWID of the connected daughter board\n"
     "  [cyan]trt board mode ADDRESS[/cyan]            Mode installed in the firmware\n"
     "  [cyan]trt board update ADDRESS[/cyan]          Install the mode that matches the HWID\n\n"
-    "[bold]Installing firmware[/bold] (STM32, over ST-LINK)\n"
+    "[bold]Installing firmware[/bold]\n"
     "  [cyan]trt flash stm32[/cyan]                   Flash: install Base Mode (first programming, recovery)\n"
     "  [cyan]trt board update ADDRESS[/cyan]          Update: select the mode from the HWID of a running board\n"
-    "  [cyan]trt flash stm32 --upgrade[/cyan]         Flash + Upgrade: Base Mode, then the HWID's mode, verified\n\n"
+    "  [cyan]trt flash stm32 --upgrade[/cyan]         Flash + Upgrade: Base Mode, then the HWID's mode, verified\n"
+    "  [cyan]trt build arduino mode_0000_base[/cyan]  Build Arduino Base Mode (no upload)\n"
+    "  [cyan]trt flash arduino uno[/cyan]             Upload the previously built Arduino Base Mode\n\n"
     f"[bold]Workflow[/bold]  {WORKFLOW}\n\n"
     "Run [cyan]trt help[/cyan] for concepts (address, Board ID, HWID, modes) and the full reference."
 )
@@ -75,9 +77,9 @@ EXAMPLES = {
     "boards": "trt boards",
     "board": "trt board info <address>",
     "listen": "trt listen",
-    "list-modes": "trt list-modes stm32",
-    "build": "trt build stm32 mode_0002_analog",
-    "flash": "trt flash stm32",
+    "list-modes": "trt list-modes arduino",
+    "build": "trt build arduino mode_0000_base",
+    "flash": "trt flash arduino uno",
     "stm32": "trt stm32 test --board-id 201",
     "help": "trt help",
     "version": "trt version",
@@ -122,7 +124,7 @@ app.add_typer(
     help=_described("board", "Inspect and update one board: info, hwid, mode, update, listen, queries"),
 )
 app.add_typer(build_app, name="build", rich_help_panel=DEVELOPMENT, help=_described("build", "Build a mode firmware image (no flashing)"))
-app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Install Base Mode over ST-LINK (first programming, recovery); --upgrade adds the HWID's mode"))
+app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Install firmware over ST-LINK or upload a staged Arduino build with PlatformIO"))
 app.add_typer(modes_app, name="list-modes", rich_help_panel=DEVELOPMENT, help=_described("list-modes", "List the modes that can be built"))
 # Former name, kept as a hidden alias.
 app.add_typer(modes_app, name="list-programs", hidden=True, help="Alias of list-modes")

@@ -113,7 +113,7 @@ def show_help() -> None:
     )
     _text("[dim]trt board update 201 --check only reports: exit 0 = MATCH, 1 = MISMATCH.[/dim]")
 
-    _section("Installing firmware (STM32)")
+    _section("Installing firmware")
     _rows(
         [
             ("Flash", "trt flash stm32"),
@@ -124,6 +124,16 @@ def show_help() -> None:
             ("Flash + Upgrade", "trt flash stm32 --upgrade"),
             ("", "Install Base Mode, read the HWID, then install and verify"),
             ("", "the matching mode. Quickest path for a development board."),
+            ("Flash mode", escape("trt flash stm32 [mode]")),
+            ("", "Install one named STM32 mode (development)."),
+        ]
+    )
+    _rows(
+        [
+            ("Arduino build", "trt build arduino mode_0000_base"),
+            ("", "Build the shared Arduino Base Mode without uploading."),
+            ("Arduino flash", "trt flash arduino uno"),
+            ("", "Upload the previously built project; Arduino board update is not implemented."),
         ]
     )
     _text("Before flashing, trt shows the detected HWID, the selected mode and")
@@ -179,7 +189,7 @@ def show_help() -> None:
             ("  trt board listen <address>", "Heartbeat and events from one board"),
         ]
     )
-    console.print("[bold]  Development[/bold]  [dim](STM32 firmware; trt board update runs these for you)[/dim]")
+    console.print("[bold]  Development[/bold]  [dim](STM32 and Arduino firmware)[/dim]")
     _rows(
         [
             ("  trt list-modes stm32 [hwid]", "Modes that can be built; add a HWID (0x02) for details"),
@@ -187,6 +197,9 @@ def show_help() -> None:
             ("  trt flash stm32 [--upgrade]", "Base Mode (+ the HWID's mode), see above"),
             ("  trt flash stm32 <mode>", "Install one named mode (development)"),
             ("  trt flash stm32 --platformio", "Legacy PlatformIO build and upload"),
+            ("  trt list-modes arduino", "List Arduino modes"),
+            ("  trt build arduino <mode>", "Build an Arduino mode, no upload"),
+            ("  trt flash arduino uno [mode]", "Upload the previously built mode with PlatformIO"),
             ("  trt stm32 test", "Protocol self-test of an STM32 board"),
         ]
     )

@@ -11,7 +11,9 @@ through this transport is a read-only query, so repeating it is safe.
 
 from __future__ import annotations
 
+import os
 import struct
+import sys
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -111,9 +113,12 @@ class SerialTransport(Transport):
             tries += 1
             sequence_id = self._next_sequence_id()
             connection.reset_input_buffer()
-            connection.write(
-                self._encode_frame(board_id=parsed_board_id, sequence_id=sequence_id, command=command)
+            request = self._encode_frame(board_id=parsed_board_id, sequence_id=sequence_id, command=command)
+            _protocol_debug(
+                f"TX {self.port} board={parsed_board_id} seq={sequence_id} "
+                f"cmd=0x{command:04X} raw={request.hex(' ')}"
             )
+            connection.write(request)
             connection.flush()
             reply, alive = self._await_reply(connection, sequence_id)
             if reply is not None:
@@ -137,12 +142,35 @@ class SerialTransport(Transport):
                 raw_frame = self._read_raw_frame(connection)
             except TimeoutError:
                 return None, alive
+            except ValueError as error:
+                _protocol_debug(f"RX {self.port} rejected malformed frame: {error}")
+                raise
             alive = True
+            board_id = int.from_bytes(raw_frame[4:6], "big")
+            frame_sequence = int.from_bytes(raw_frame[6:8], "big")
+            command = int.from_bytes(raw_frame[8:10], "big")
+            flags = raw_frame[3]
+            _protocol_debug(
+                f"RX {self.port} board={board_id} seq={frame_sequence} "
+                f"cmd=0x{command:04X} flags=0x{flags:02X} raw={raw_frame.hex(' ')}"
+            )
             if raw_frame[3] & self._FLAG_EVENT:
+                _protocol_debug(
+                    f"REJECT {self.port} seq={frame_sequence}: unsolicited event "
+                    f"(flags=0x{flags:02X}, command=0x{command:04X}); not a command reply"
+                )
                 continue  # heartbeat or other unsolicited event
             decoded = self._decode_frame(raw_frame)
             if decoded.sequence_id != sequence_id:
+                _protocol_debug(
+                    f"REJECT {self.port} seq={decoded.sequence_id}: stale/unmatched; "
+                    f"waiting for seq={sequence_id}"
+                )
                 continue  # late reply to an earlier request
+            _protocol_debug(
+                f"ACCEPT {self.port} board={decoded.board_id} seq={decoded.sequence_id} "
+                f"response=0x{decoded.command:04X} for request seq={sequence_id}"
+            )
             return decoded, alive
         return None, alive
 
@@ -299,3 +327,8 @@ class SerialTransport(Transport):
         if not 0 <= value <= 0xFFFF:
             raise ValueError(f"Serial TRT board id out of range: {value}")
         return value
+
+
+def _protocol_debug(message: str) -> None:
+    if os.environ.get("TRT_PROTOCOL_DEBUG", "").lower() in {"1", "true", "yes", "on"}:
+        print(f"[TRT protocol] {message}", file=sys.stderr, flush=True)

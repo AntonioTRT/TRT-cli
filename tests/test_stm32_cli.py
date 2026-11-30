@@ -422,6 +422,63 @@ def test_discovery_handshakes_and_persists_stm32_port(
     }
 
 
+def test_arduino_discovery_reuses_serial_port_after_initial_reset_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ResettingArduinoTransport(SerialTransport):
+        Frame = SerialTransport.Frame
+        instances: list["ResettingArduinoTransport"] = []
+
+        def __init__(self, port: str, baudrate: int, timeout: float = 1.0) -> None:
+            self.port = port
+            self.closed = False
+            self.commands: list[int] = []
+            self.instances.append(self)
+
+        @staticmethod
+        def available_ports() -> list[str]:
+            return ["COM6"]
+
+        def exchange_command(self, command: int, board_id: str) -> SerialTransport.Frame:
+            self.commands.append(command)
+            if command == 0x0001:
+                raise TimeoutError("Uno reset during initial probe")
+            responses = {
+                0x0002: (0x8003, bytes((0, 1, 0))),
+                0x0003: (0x8003, b"unspecified"),
+                0x0004: (0x8003, _info_payload()),
+                0x0006: (0x8003, bytes((1, 0, 1))),
+                0x0007: (0x8003, b"000007"),
+                0x000A: (0x8002, b"\x00\x02"),
+                0x000B: (0x8002, b"\x00\x02"),
+            }
+            response_id, payload = responses[command]
+            return self.Frame(
+                board_id=101,
+                sequence_id=len(self.commands),
+                command=response_id,
+                payload=payload,
+            )
+
+        def decode_capabilities(self, payload: bytes):
+            return SerialTransport(port=self.port).decode_capabilities(payload)
+
+        def close(self) -> None:
+            self.closed = True
+
+    ResettingArduinoTransport.instances = []
+    monkeypatch.setattr(board_discovery_service, "SerialTransport", ResettingArduinoTransport)
+
+    boards = board_discovery_service.BoardDiscoveryService().discover_serial(["COM6"])
+
+    assert len(boards) == 1
+    assert boards[0].identity.board_id == "101"
+    assert len(ResettingArduinoTransport.instances) == 1
+    transport = ResettingArduinoTransport.instances[0]
+    assert transport.commands[:5] == [0x0001, 0x0003, 0x0002, 0x0006, 0x0007]
+    assert transport.closed
+
+
 def test_board_info_resolves_cached_stm32_port_and_shows_v01_data(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

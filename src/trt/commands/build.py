@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -62,6 +63,37 @@ def mode_for_hwid(cube_dir: Path, hwid: int) -> str | None:
     if len(matches) > 1:
         raise ValueError(f"Several modes claim HWID {hwid}: {', '.join(matches)}")
     return matches[0] if matches else None
+
+
+def resolve_arduino_core(core_dir: Path | None) -> Path:
+    if core_dir is not None:
+        bases = [core_dir.resolve()]
+    else:
+        roots = [Path.cwd(), Path(__file__).resolve().parents[4]]
+        bases = [candidate for root in roots for candidate in (root, root / "TRT-core")]
+
+    for base in bases:
+        if (base / "tools" / "upload.py").is_file() and (base / "TRT-arduino" / "modes").is_dir():
+            return base
+
+    raise typer.BadParameter(
+        "Could not locate TRT-core's tools/upload.py and TRT-arduino/modes. "
+        "Use --project-dir to specify the TRT-core repository."
+    )
+
+
+def list_arduino_modes(core_dir: Path) -> list[str]:
+    """Arduino modes are sketches in TRT-arduino/modes named mode_<ID>_<name>.ino."""
+    modes_dir = core_dir / "TRT-arduino" / "modes"
+    return sorted(
+        path.stem for path in modes_dir.glob("mode_*.ino") if _MODE_NAME.match(path.stem)
+    )
+
+
+def arduino_mode_description(core_dir: Path, mode: str) -> str | None:
+    path = core_dir / "TRT-arduino" / "modes" / f"{mode}.ino"
+    match = MODE_DESCRIPTION_TAG.search(path.read_text(encoding="utf-8"))
+    return match.group(1) if match else None
 
 
 def cubeide_tool_dirs() -> list[Path]:
@@ -220,3 +252,35 @@ def build_stm32_mode(cube_dir: Path, program: str) -> Path:
     )
     console.print(f"\n  [bold green]Built {program}.[/bold green] Artifact: {stored}")
     return stored
+
+
+@app.command("arduino", help="Build an Arduino mode with the shared TRT-Core runtime")
+def build_arduino(
+    program: str = typer.Argument(..., metavar="MODE", help="Mode name, e.g. mode_0000_base"),
+    board: str = typer.Option("uno", "--board", help="PlatformIO board ID (default: uno)"),
+    project_dir: Path | None = typer.Option(
+        None,
+        "--project-dir",
+        help="Path to the TRT-core repository",
+        exists=True,
+        file_okay=False,
+        dir_okay=True,
+        readable=True,
+    ),
+) -> None:
+    core_dir = resolve_arduino_core(project_dir)
+    available = list_arduino_modes(core_dir)
+    if not _MODE_NAME.match(program) or program not in available:
+        raise typer.BadParameter(f"Unknown Arduino mode '{program}'. Available: {', '.join(available) or 'none'}.")
+
+    command = [
+        sys.executable,
+        str(core_dir / "tools" / "upload.py"),
+        "--mode",
+        program,
+        "--board",
+        board,
+        "--build-only",
+    ]
+    run_checked(command, "Arduino build failed")
+    console.print(f"  Flash it with: trt flash arduino {board} {program}\n")
