@@ -35,7 +35,7 @@ trt listen              monitor the running board (Ctrl+C)
 | Command | Shows |
 |---|---|
 | `trt` | Quick Start: the five workflow commands |
-| `trt --help` | All visible commands grouped: Board Discovery, Board Management, Monitoring, Development, Information |
+| `trt --help` | All visible commands grouped: Board Discovery, Board Management, Monitoring, Development, Information, each with a usage example |
 | `trt help` | Full reference: concepts, reading MATCH / MISMATCH, typical workflow, heartbeat, commands |
 | `trt <command> --help` | Options of one command |
 

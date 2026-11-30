@@ -62,6 +62,30 @@ _COMMAND_ORDER = (
 )
 
 
+# One realistic usage example per command listed by `trt --help`, shown under its description.
+# Only `trt --help` uses these; `trt help` (help.py) keeps its workflow/concept style.
+# tests/test_help_ux.py runs every example against the real command tree, so a renamed
+# command or option fails the tests instead of leaving a stale example in the help.
+EXAMPLES = {
+    "discover": "trt discover",
+    "boards": "trt boards",
+    "board": "trt board info <address>",
+    "listen": "trt listen",
+    "list-modes": "trt list-modes stm32",
+    "build": "trt build stm32 mode_0002_analog",
+    "flash": "trt flash stm32",
+    "stm32": "trt stm32 test --board-id 201",
+    "help": "trt help",
+    "version": "trt version",
+    "update": "trt update",
+}
+
+
+def _described(name: str, description: str) -> str:
+    """Command description followed by its example on the next line (rich markup)."""
+    return f"{description}\n[dim]example[/dim]  [cyan]{EXAMPLES[name]}[/cyan]"
+
+
 class _WorkflowOrderGroup(TyperGroup):
     def list_commands(self, ctx):  # type: ignore[no-untyped-def]
         rank = {name: index for index, name in enumerate(_COMMAND_ORDER)}
@@ -90,14 +114,14 @@ def main_callback(ctx: typer.Context) -> None:
 # Command groups
 app.add_typer(
     board_app, name="board", rich_help_panel=MANAGEMENT,
-    help="Inspect and update one board: info, hwid, mode, update, listen, queries",
+    help=_described("board", "Inspect and update one board: info, hwid, mode, update, listen, queries"),
 )
-app.add_typer(build_app, name="build", rich_help_panel=DEVELOPMENT, help="Build a mode firmware image (no flashing)")
-app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help="Flash a previously built firmware")
-app.add_typer(modes_app, name="list-modes", rich_help_panel=DEVELOPMENT, help="List the modes that can be built")
+app.add_typer(build_app, name="build", rich_help_panel=DEVELOPMENT, help=_described("build", "Build a mode firmware image (no flashing)"))
+app.add_typer(flash_app, name="flash", rich_help_panel=DEVELOPMENT, help=_described("flash", "Flash a previously built firmware"))
+app.add_typer(modes_app, name="list-modes", rich_help_panel=DEVELOPMENT, help=_described("list-modes", "List the modes that can be built"))
 # Former name, kept as a hidden alias.
 app.add_typer(modes_app, name="list-programs", hidden=True, help="Alias of list-modes")
-app.add_typer(stm32_app, name="stm32", rich_help_panel=DEVELOPMENT, help="STM32 protocol self-test (trt stm32 test)")
+app.add_typer(stm32_app, name="stm32", rich_help_panel=DEVELOPMENT, help=_described("stm32", "STM32 protocol self-test (trt stm32 test)"))
 # Simulated / placeholder groups: callable, but kept out of every help screen.
 app.add_typer(lcd_app, name="lcd", hidden=True, help="LCD display control (simulated, no hardware)")
 app.add_typer(led_app, name="led", hidden=True, help="LED control (simulated, no hardware)")
@@ -108,37 +132,37 @@ app.add_typer(protocol_app, name="protocol", hidden=True, help="Outdated protoco
 # Top-level commands
 # ---------------------------------------------------------------------------
 
-@app.command(rich_help_panel=DISCOVERY, help="Scan serial ports and discover TRT boards")
+@app.command(rich_help_panel=DISCOVERY, help=_described("discover", "Scan serial ports and discover TRT boards"))
 def discover() -> None:
     """Force a rescan for boards on active serial transports."""
     run_discover()
 
 
-@app.command(rich_help_panel=DISCOVERY, help="Show discovered boards: firmware, mode, HWID and MATCH status")
+@app.command(rich_help_panel=DISCOVERY, help=_described("boards", "Show discovered boards: firmware, mode, HWID and MATCH status"))
 def boards() -> None:
     """Display all boards currently known to TRT."""
     show_boards()
 
 
-@app.command(rich_help_panel=MONITORING, help="Listen for heartbeat and events from all boards (Ctrl+C to stop)")
+@app.command(rich_help_panel=MONITORING, help=_described("listen", "Listen for heartbeat and events from all boards (Ctrl+C to stop)"))
 def listen() -> None:
     """Passively print asynchronous messages from every TRT board. Ctrl+C to stop."""
     run_listen()
 
 
-@app.command(rich_help_panel=INFORMATION, help="Full reference: concepts, workflow, heartbeat, all commands")
+@app.command(rich_help_panel=INFORMATION, help=_described("help", "Full reference: concepts, workflow, heartbeat, all commands"))
 def help() -> None:
     """Display the full TRT reference."""
     show_help()
 
 
-@app.command(rich_help_panel=INFORMATION, help="Show the TRT CLI version")
+@app.command(rich_help_panel=INFORMATION, help=_described("version", "Show the TRT CLI version"))
 def version() -> None:
     """Print the current TRT CLI version."""
     show_version()
 
 
-@app.command(rich_help_panel=INFORMATION, help="Update the TRT CLI itself (board firmware: trt board update)")
+@app.command(rich_help_panel=INFORMATION, help=_described("update", "Update the TRT CLI itself (board firmware: trt board update)"))
 def update(
     install: bool = typer.Option(
         False, "--install", "-i",

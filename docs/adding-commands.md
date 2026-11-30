@@ -34,7 +34,9 @@ Some command lists are written out by hand. **Update them when you add a command
 4. The docstring in [src/trt/commands/\_\_init\_\_.py](../src/trt/commands/__init__.py).
 
 `trt --help` and `trt <group> --help` are **generated automatically** from the
-`help=` text, so you don't edit them.
+`help=` text, so you don't edit them. For a new top-level command or group, also add one
+line to `EXAMPLES` in `src/trt/cli.py`: `trt --help` prints it under the description, and
+`tests/test_help_ux.py` checks that every example resolves to a real command.
 
 ---
 
@@ -274,6 +276,7 @@ Run the tests with `pytest` (install the dev tools first with `pip install -e ".
 - [ ] Function created in `src/trt/commands/<name>.py`
 - [ ] Registered in `src/trt/cli.py` (for new top-level commands or groups)
 - [ ] `help=` text written (shows up in `trt --help`)
+- [ ] Usage example added to `EXAMPLES` in `src/trt/cli.py` (shown under it in `trt --help`)
 - [ ] Added to `trt help` tables in `commands/help.py`
 - [ ] Documented in `docs/cli-reference.md`
 - [ ] Test added in `tests/test_cli.py`

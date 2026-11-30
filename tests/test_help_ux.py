@@ -76,3 +76,36 @@ def test_former_names_are_hidden_aliases() -> None:
     board_help = runner.invoke(app, ["board", "--help"]).output
     assert _lists_command(board_help, "mode") and not _lists_command(board_help, "active-program")
     assert runner.invoke(app, ["board", "active-program", "--help"]).exit_code == 0
+
+
+def _listed_commands(output: str) -> list[str]:
+    return re.findall(r"^\W\s+([a-z][a-z0-9-]*)\s{2,}\S", output, flags=re.MULTILINE)
+
+
+def test_dash_dash_help_shows_an_example_under_every_command() -> None:
+    from trt.cli import EXAMPLES
+
+    output = runner.invoke(app, ["--help"]).output
+    lines = output.splitlines()
+    commands = [name for name in _listed_commands(output) if name in EXAMPLES]
+    assert set(commands) == set(EXAMPLES), "every command of `trt --help` needs an example"
+    for name in commands:
+        row = next(i for i, line in enumerate(lines) if re.match(rf"^\W\s+{re.escape(name)}\s{{2,}}", line))
+        assert re.search(rf"example\s+{re.escape(EXAMPLES[name])}\s", lines[row + 1]), name
+
+
+def test_examples_are_valid_commands() -> None:
+    """Each example must resolve against the real command tree (checked with --help, no hardware)."""
+    import shlex
+
+    from trt.cli import EXAMPLES
+
+    for name, example in EXAMPLES.items():
+        argv = shlex.split(example.replace("<address>", "201"))
+        assert argv[0] == "trt" and argv[1] == name, example
+        result = runner.invoke(app, [*argv[1:], "--help"])
+        assert result.exit_code == 0, f"{example}: {result.output}"
+
+
+def test_trt_help_has_no_example_lines() -> None:
+    assert not re.search(r"^\s*example\s{2,}", runner.invoke(app, ["help"]).output, flags=re.MULTILINE)
