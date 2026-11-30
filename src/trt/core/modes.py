@@ -65,9 +65,6 @@ def format_hwid(hwid: int | None) -> str:
     return format(hwid, f"0{HWID_BITS}b")
 
 
-# HWID ID pins of the NUCLEO-L073RZ carrier, most significant bit first (HWID bit 3 .. bit 0), as
-# (Arduino pin, MCU pin). Source of truth: TRT-core docs/hwid-and-firmware-update.md, "HWID hardware".
-HWID_PINS: tuple[tuple[str, str], ...] = (("D6", "PB10"), ("D5", "PB4"), ("D4", "PB5"), ("D3", "PB3"))
 
 
 def parse_hwid_selector(text: str) -> int:

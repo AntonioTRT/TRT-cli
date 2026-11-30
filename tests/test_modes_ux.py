@@ -9,7 +9,8 @@ import pytest
 from typer.testing import CliRunner
 
 from trt.cli import app
-from trt.core.modes import HWID_PINS, parse_hwid_selector
+from trt.core.modes import parse_hwid_selector
+from trt.core.platform_meta import hwid_pins, load_platform
 
 runner = CliRunner(env={"COLUMNS": "100"})
 
@@ -71,25 +72,80 @@ def test_lookup_errors(tmp_path: Path) -> None:
     assert runner.invoke(app, ["list-modes", "stm32", "0x09", *project]).exit_code == 1  # no such mode
     assert runner.invoke(app, ["list-modes", "stm32", "nope", *project]).exit_code == 2  # not a HWID
 
+def _fake_core(tmp_path: Path, platform: str, tags: str) -> Path:
+    core = tmp_path / "core"
+    (core / "trt-core").mkdir(parents=True)
+    runtime = core / "boards" / platform / "runtime"
+    runtime.mkdir(parents=True)
+    (runtime / f"{platform}_board_profile.h").write_text(f"#pragma once\n{tags}\nconstexpr int kX = 1;\n", encoding="utf-8")
+    return core
 
-def test_hwid_pins_needs_no_address_and_matches_the_pin_table() -> None:
-    result = runner.invoke(app, ["board", "hwid-pins"])
+
+def _pin_rows(output: str) -> list[tuple[str, str, str]]:
+    return re.findall(r"^(\d)\s+(D\d)\s+(\S+)$", output, flags=re.MULTILINE)
+
+
+def test_tags_are_parsed_from_a_profile(tmp_path: Path) -> None:
+    core = _fake_core(tmp_path, "stm32", "// @hwid-pins: D3=PB3 D4=PB5 D5=PB4 D6=PB10\n// @board-id: 201\n// @board-id-pins: ADC0 resistor-ladder")
+    tags = load_platform("stm32", core)
+    assert tags == {"hwid-pins": "D3=PB3 D4=PB5 D5=PB4 D6=PB10", "board-id": "201", "board-id-pins": "ADC0 resistor-ladder"}
+    assert hwid_pins(tags) == [(3, "D6", "PB10"), (2, "D5", "PB4"), (1, "D4", "PB5"), (0, "D3", "PB3")]
+
+
+@pytest.mark.parametrize("value", ["", "D3=PB3", "D3=PB3 D4=PB5 D5=PB4 D6", "D3=PB3 D4=PB5 D5=PB4 D6=PB10 D7=PB1"])
+def test_bad_hwid_pins_tags_are_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        hwid_pins({"hwid-pins": value})
+    with pytest.raises(ValueError):
+        hwid_pins({})
+
+
+def test_cli_output_matches_the_metadata_and_a_new_platform_needs_no_cli_change(tmp_path: Path) -> None:
+    core = _fake_core(tmp_path, "riscv9000", "// @hwid-pins: D3=GPIO7 D4=GPIO8 D5=GPIO9 D6=GPIO10")
+    result = runner.invoke(app, ["board", "hwid-pins", "--platform", "riscv9000", "--core-dir", str(core)])
     assert result.exit_code == 0, result.output
-    rows = re.findall(r"^(\d)\s+(D\d)\s+(P\w+)$", result.stdout, flags=re.MULTILINE)
-    assert rows == [(str(3 - i), pin, mcu) for i, (pin, mcu) in enumerate(HWID_PINS)]
+    assert "HWID Pins (riscv9000)" in result.stdout
+    assert _pin_rows(result.stdout) == [("3", "D6", "GPIO10"), ("2", "D5", "GPIO9"), ("1", "D4", "GPIO8"), ("0", "D3", "GPIO7")]
     for text in ("Read order: D6 D5 D4 D3", "0010 -> mode_0002_analog", "VCC = 1", "3 identical samples"):
         assert text in result.stdout
+
+
+def test_unknown_platform_and_missing_tag_are_reported(tmp_path: Path) -> None:
+    core = _fake_core(tmp_path, "bare", "// no tags")
+    unknown = runner.invoke(app, ["board", "hwid-pins", "--platform", "nope", "--core-dir", str(core)])
+    assert unknown.exit_code == 1 and "bare" in unknown.output
+    assert runner.invoke(app, ["board", "hwid-pins", "--platform", "bare", "--core-dir", str(core)]).exit_code == 1
 
 
 def test_hwid_pins_is_listed_in_board_help() -> None:
     assert "hwid-pins" in runner.invoke(app, ["board", "--help"]).output
 
 
-CORE_DOC = Path(__file__).resolve().parents[2] / "TRT-core" / "docs" / "hwid-and-firmware-update.md"
+CORE = Path(__file__).resolve().parents[2] / "TRT-core"
+needs_core = pytest.mark.skipif(not (CORE / "boards").is_dir(), reason="TRT-core checkout not next to TRT-cli")
 
 
-@pytest.mark.skipif(not CORE_DOC.is_file(), reason="TRT-core checkout not next to TRT-cli")
-def test_pin_table_matches_the_trt_core_documentation() -> None:
-    doc = CORE_DOC.read_text(encoding="utf-8")
+@needs_core
+@pytest.mark.parametrize("platform", ["stm32", "arduino", "esp32"])
+def test_every_real_platform_declares_pins_and_the_cli_prints_them(platform: str) -> None:
+    expected = hwid_pins(load_platform(platform, CORE))
+    result = runner.invoke(app, ["board", "hwid-pins", "--platform", platform, "--core-dir", str(CORE)])
+    assert result.exit_code == 0, result.output
+    assert _pin_rows(result.stdout) == [(str(bit), pin, mcu) for bit, pin, mcu in expected]
+
+
+@needs_core
+def test_default_platform_is_stm32() -> None:
+    assert runner.invoke(app, ["board", "hwid-pins"]).stdout == runner.invoke(
+        app, ["board", "hwid-pins", "--platform", "stm32"]
+    ).stdout
+
+
+@needs_core
+def test_stm32_tags_match_the_trt_core_documentation_and_profile_constants() -> None:
+    doc = (CORE / "docs" / "hwid-and-firmware-update.md").read_text(encoding="utf-8")
     header = next(line for line in doc.splitlines() if line.startswith("| Pin |"))
-    assert re.findall(r"(D\d) \((P\w+)\)", header) == list(HWID_PINS)
+    documented = re.findall(r"(D\d) \((P\w+)\)", header)  # D6 first
+    assert [(pin, mcu) for _, pin, mcu in hwid_pins(load_platform("stm32", CORE))] == documented
+    profile = (CORE / "boards" / "stm32" / "runtime" / "stm32_board_profile.h").read_text(encoding="utf-8")
+    assert load_platform("stm32", CORE)["board-id"] == re.search(r"kBoardId = (\d+);", profile).group(1)

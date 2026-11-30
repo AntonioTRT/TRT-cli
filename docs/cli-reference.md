@@ -148,12 +148,16 @@ hidden alias of `mode`.
 ### trt board hwid-pins
 
 ```powershell
-trt board hwid-pins       # development only; needs no address and no board
+trt board hwid-pins [--platform stm32|arduino|esp32] [--core-dir PATH]   # development only; no address, no board
 ```
 
-Prints which pins carry the HWID (bit 3 = D6/PB10, bit 2 = D5/PB4, bit 1 = D4/PB5, bit 0 = D3/PB3),
-the read order, and the rules (VCC = 1, GND or open = 0, read once at boot with 3 identical samples).
-Source of truth: TRT-core `docs/hwid-and-firmware-update.md` (a test compares the pin table with it).
+Prints which pins carry the HWID on a platform (default `stm32`: bit 3 = D6/PB10, bit 2 = D5/PB4,
+bit 1 = D4/PB5, bit 0 = D3/PB3), the read order, and the rules (VCC = 1, GND or open = 0, read once at
+boot with 3 identical samples). **The pins are not stored in TRT-CLI.** They are read from the
+`// @hwid-pins:` tag in TRT-core `boards/<platform>/runtime/<platform>_board_profile.h` (TRT-core is found
+next to TRT-CLI, or give `--core-dir`). A platform added to TRT-core works with no CLI change. Tags and how
+to define a platform: TRT-core `docs/hwid-and-firmware-update.md`, "Platform metadata tags". Exit 1 if the
+platform or its tag is missing.
 
 ### trt board update
 

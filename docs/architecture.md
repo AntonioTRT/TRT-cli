@@ -297,14 +297,14 @@ have no mode layout yet (one sketch per project). Before adding them: give each 
 path logic by a small per-platform "mode source" (directory resolver + file suffixes) feeding the same
 `list_modes` / `mode_description`. The table and lookup code does not change.
 
-**TRT-Core as the source of truth for pins.** `HWID_PINS` in `core/modes.py` is the one CLI-held copy and
-must go. Each platform already has a board profile header (`boards/<platform>/runtime/<platform>_board_profile.h`,
-today `kBoardId`). Put the pin mappings next to the code that uses them, tagged like mode descriptions:
-`// @hwid-pins: D3=PB3 D4=PB5 D5=PB4 D6=PB10` and `// @board-id-pins: ...`. One reader in the CLI serves
-`trt board hwid-pins [--platform P]` and a future `trt board board-id-pins`; no second table. A live
-"read the pins from the connected board" protocol query is possible later but needs a board and an
-address, so the static tag comes first. Arduino and ESP32 need profile headers with real pins first
-(their HWID is not implemented; ESP32 GPIOs are undecided).
+**TRT-Core as the source of truth for pins (implemented).** TRT-CLI holds no pin tables. Each platform's
+profile header (`boards/<platform>/runtime/<platform>_board_profile.h` in TRT-Core) carries
+`// @hwid-pins: D3=PB3 D4=PB5 D5=PB4 D6=PB10` and `// @board-id: 201`; `core/platform_meta.py` discovers the
+platforms from `boards/*/runtime/*_board_profile.h` and reads the tags, so a new platform needs no CLI change.
+`trt board hwid-pins [--platform P]` uses it today; a future `trt board board-id-pins` reads `@board-id-pins`
+through the same `load_platform()`. A live "read the pins from the connected board" protocol query is possible
+later but needs a board and an address. Arduino (metadata-only header) and ESP32 (pins `TBD`) declare their
+tags, but their firmware does not read a HWID yet.
 
 **Reset and Service.** `reset` = software reboot into the normal mode; `service` = reboot into Base Mode
 alone, once. Recommended: two protocol commands (RESET, ENTER_SERVICE) that ACK first and reboot after

@@ -12,6 +12,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from trt.core.models import Board
+from trt.core.platform_meta import DEFAULT_PLATFORM, hwid_pins, load_platform
 from trt.repositories.board_repository import BoardRepository
 from trt.services.board_discovery_service import BoardDiscoveryService
 from trt.services.board_service import BoardActionResult, BoardService, RealBoardInfoResult
@@ -136,21 +137,40 @@ def board_listen(
     rich_help_panel=QUERY_PANEL,
     help="Development: which pins carry the HWID and how it is read (no ADDRESS needed)",
 )
-def board_hwid_pins() -> None:
-    from trt.core.modes import HWID_BITS, HWID_PINS
+def board_hwid_pins(
+    platform: str = typer.Option(
+        DEFAULT_PLATFORM, "--platform", help="stm32 (default), arduino, esp32, or any platform defined in TRT-core"
+    ),
+    core_dir: Path | None = typer.Option(
+        None, "--core-dir", help="Path to the TRT-core checkout (default: found next to TRT-CLI)",
+        exists=True, file_okay=False, dir_okay=True, readable=True,
+    ),
+) -> None:
+    # The pins come from TRT-core (@hwid-pins in boards/<platform>/runtime/*_board_profile.h), never from this CLI.
+    try:
+        pins = hwid_pins(load_platform(platform, core_dir))
+    except (FileNotFoundError, KeyError, ValueError) as error:
+        typer.echo(str(error.args[0] if isinstance(error, KeyError) else error), err=True)
+        raise typer.Exit(1) from error
 
-    typer.echo("HWID Pins\n")
-    typer.echo("Bit  Pin  MCU")
-    typer.echo("-" * 15)
-    for index, (pin, mcu) in enumerate(HWID_PINS):
-        typer.echo(f"{HWID_BITS - 1 - index:<4} {pin:<4} {mcu}")
-    typer.echo(f"\nRead order: {' '.join(pin for pin, _ in HWID_PINS)} (most significant bit first)")
-    typer.echo("Example:    0010 -> mode_0002_analog")
-    typer.echo("\nRules:")
-    typer.echo("  VCC = 1, GND or open = 0 (internal pull-downs)")
-    typer.echo("  Read once at boot: 3 identical samples, before the mode touches any pin")
-    typer.echo("  A new daughter board needs a reset (or: trt board update ADDRESS)")
-    typer.echo("\nSee: trt list-modes stm32 (HWID -> mode)")
+    lines = [
+        f"HWID Pins ({platform})",
+        "",
+        "Bit  Pin  MCU",
+        "-" * 15,
+        *(f"{bit:<4} {pin:<4} {mcu}" for bit, pin, mcu in pins),
+        "",
+        f"Read order: {' '.join(pin for _, pin, _ in pins)} (most significant bit first)",
+        "Example:    0010 -> mode_0002_analog",
+        "",
+        "Rules:",
+        "  VCC = 1, GND or open = 0 (internal pull-downs)",
+        "  Read once at boot: 3 identical samples, before the mode touches any pin",
+        "  A new daughter board needs a reset (or: trt board update ADDRESS)",
+        "",
+        "See: trt list-modes stm32 (HWID -> mode)",
+    ]
+    typer.echo("\n".join(lines))
 
 
 # Read-only queries: each asks the board for one value it already knows (see BoardQueryService).
