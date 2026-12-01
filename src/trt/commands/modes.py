@@ -58,7 +58,7 @@ def list_modes_stm32(
         typer.echo("-" * 40)
         for mode in modes:
             number = mode_id(mode) or 0
-            typer.echo(f"{number:04d}   0b{format_hwid(number)}   0x{number:02X}  {_display_name(mode)}")
+            typer.echo(f"{number:04d}   {format_hwid(number):<6}   0x{number:02X}  {_display_name(mode)}")
         return
     try:
         number = parse_hwid_selector(hwid)
@@ -105,7 +105,7 @@ def list_modes_arduino(
         typer.echo("-" * 40)
         for mode in modes:
             number = mode_id(mode) or 0
-            typer.echo(f"{number:04d}   0b{format_hwid(number)}   0x{number:02X}  {_display_name(mode)}")
+            typer.echo(f"{number:04d}   {format_hwid(number):<6}   0x{number:02X}  {_display_name(mode)}")
         return
     try:
         number = parse_hwid_selector(hwid)

@@ -12,6 +12,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from trt.core.models import Board
+from trt.core.modes import describe_hwid
 from trt.core.platform_meta import DEFAULT_PLATFORM, hwid_pins, load_platform
 from trt.repositories.board_repository import BoardRepository
 from trt.services.board_discovery_service import BoardDiscoveryService
@@ -282,7 +283,7 @@ def board_update(
     _print_update_plan(plan)
 
     if plan.required is None:
-        console.print(f"  [red]No mode for HWID {state.hwid}.[/red] "
+        console.print(f"  [red]No mode for HWID {describe_hwid(state.hwid)}.[/red] "
                       f"Available: {', '.join(list_modes(cube_dir)) or 'none'}.\n")
         raise typer.Exit(1)
     if plan.matches:

@@ -35,8 +35,9 @@ def hwid_pair(summary: BoardSummary) -> str:
     return f"{format_hwid(summary.hwid_read)} / {format_hwid(summary.hwid_expected)}"
 
 
-def _hwid_decimal(hwid: int | None) -> str:
-    return "-" if hwid is None else str(hwid)
+def _hwid_hex(hwid: int | None) -> str:
+    """Secondary form next to the pin pattern: 0x02 (the HWID itself is shown as 0010)."""
+    return "-" if hwid is None else f"0x{hwid:02X}"
 
 
 def render_boards_table(console: Console, summaries: Sequence[BoardSummary]) -> None:
@@ -101,8 +102,8 @@ def summary_rows(summary: BoardSummary) -> list[tuple[str, str]]:
         (
             "HWID",
             (
-                f"{hwid_pair(summary)}  [dim](read {_hwid_decimal(summary.hwid_read)}"
-                f" / expected {_hwid_decimal(summary.hwid_expected)})[/dim]"
+                f"{hwid_pair(summary)}  [dim](read {_hwid_hex(summary.hwid_read)}"
+                f" / expected {_hwid_hex(summary.hwid_expected)})[/dim]"
             ),
         ),
         ("Status", f"{match_text(summary)}  [dim]{_MATCH_HINT[summary.match]}[/dim]"),

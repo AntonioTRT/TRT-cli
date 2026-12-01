@@ -29,7 +29,7 @@ def test_list_arduino_modes_and_mode_description(tmp_path: Path) -> None:
 
     result = runner.invoke(app, ["list-modes", "arduino", "--project-dir", str(core)])
     assert result.exit_code == 0, result.output
-    assert "0000   0b0000   0x00  Base" in result.output
+    assert "0000   0000     0x00  Base" in result.output
 
     result = runner.invoke(app, ["list-modes", "arduino", "0000", "--project-dir", str(core)])
     assert result.exit_code == 0, result.output

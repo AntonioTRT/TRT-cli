@@ -19,7 +19,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
                     sequence_id=23,
                     command=EVENT_HEARTBEAT,
                     flags=0x02,
-                    payload=b"\x00\x2a",
+                    payload=b"\x00\x02",
                 ),
             )
             on_frame(
@@ -68,7 +68,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     table = FakeLive.instances[-1].final_table
     assert len(table.rows) == 2
     assert table.columns[0]._cells == ["101", "201"]
-    assert table.columns[1]._cells == ["--", "002A"]
+    assert table.columns[1]._cells == ["----", "0010"]
     assert [cell.plain for cell in table.columns[2]._cells] == [
         "HEARTBEAT",
         "HEARTBEAT",
@@ -77,7 +77,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     power_on_table = listen_command._heartbeat_table(
         {
             201: listen_command.BoardHeartbeat(
-                hwid="002A", message="HEARTBEAT POWER-ON", last_heartbeat=10.0
+                hwid="0010", message="HEARTBEAT POWER-ON", last_heartbeat=10.0
             )
         },
         10.0,
@@ -101,13 +101,13 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
             now=float(sequence_id),
         )
 
-    heartbeat(8, b"\x00\x2a")
+    heartbeat(8, b"\x00\x02")
     assert boards[201].message == "HEARTBEAT"
-    assert boards[201].hwid == "002A"
+    assert boards[201].hwid == "0010"
 
     heartbeat(9)
     assert boards[201].message == "HEARTBEAT"
-    assert boards[201].hwid == "002A"
+    assert boards[201].hwid == "0010"
 
     heartbeat(1)
     assert boards[201].message == "HEARTBEAT POWER-ON"
@@ -133,7 +133,7 @@ def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
     now = 10.0
     boards = {
         201: listen_command.BoardHeartbeat(
-            hwid="002A", message="HEARTBEAT", last_seen=now, last_heartbeat=now
+            hwid="0010", message="HEARTBEAT", last_seen=now, last_heartbeat=now
         ),
         101: listen_command.BoardHeartbeat(
             hwid="0000", message="HEARTBEAT", last_seen=now - 6, last_heartbeat=now - 6
@@ -149,7 +149,7 @@ def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
 
 def test_heartbeat_returns_to_dark_red_after_pulse() -> None:
     status = listen_command.BoardHeartbeat(
-        hwid="002A", message="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
+        hwid="0010", message="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
     )
     table = listen_command._heartbeat_table({201: status}, 10.4)
     assert table.columns[2]._cells[0].style == "dark_red"
@@ -169,8 +169,21 @@ def test_hwid_change_while_running_is_shown() -> None:
     heartbeat(5, 0)
     assert boards[201].message == "HEARTBEAT"  # first HWID seen: not a change
     heartbeat(6, 2)
-    assert (boards[201].hwid, boards[201].message) == ("0002", "HWID CHANGED")
+    assert (boards[201].hwid, boards[201].message) == ("0010", "HWID CHANGED")
     heartbeat(7, 2)
     assert boards[201].message == "HEARTBEAT"
     heartbeat(1, 0)  # a reboot with another HWID reports the reboot
     assert boards[201].message == "HEARTBEAT POWER-ON"
+
+
+def test_listen_and_event_text_use_the_pin_pattern() -> None:
+    from trt.services.listen_service import describe_frame
+
+    frame = ReceivedFrame(board_id=201, sequence_id=4, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x02")
+    assert describe_frame(frame) == "HEARTBEAT HWID=0010"
+    boards = {}
+    listen_command._update_board_status(boards, frame, now=1.0)
+    assert boards[201].hwid == "0010"
+    odd = ReceivedFrame(board_id=201, sequence_id=5, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x2a")
+    listen_command._update_board_status(boards, odd, now=2.0)
+    assert boards[201].hwid == "0x2A"  # outside the 4 ID pins: hex, never a misleading pattern

@@ -43,9 +43,9 @@ def test_list_modes_table_is_derived_from_the_mode_files(tmp_path: Path) -> None
     lines = result.stdout.splitlines()
     assert lines[0].split() == ["MODE", "HWID", "HEX", "NAME"]
     assert [line.split(maxsplit=3) for line in lines[2:]] == [
-        ["0002", "0b0010", "0x02", "Analog"],
-        ["0005", "0b0101", "0x05", "Display I2C"],
-        ["0007", "0b0111", "0x07", "Future Widget"],  # a new mode file appears with no CLI change
+        ["0002", "0010", "0x02", "Analog"],
+        ["0005", "0101", "0x05", "Display I2C"],
+        ["0007", "0111", "0x07", "Future Widget"],  # a new mode file appears with no CLI change
     ]
 
 

@@ -13,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from trt.commands.console_io import discard_stdout, stdout_closed
+from trt.core.modes import format_hwid
 from trt.services.listen_service import ListenService, describe_frame
 from trt.transport.frame_reader import EVENT_HEARTBEAT, ReceivedFrame
 
@@ -23,7 +24,7 @@ _PULSE_BRIGHT_S = 0.25
 
 @dataclass
 class BoardHeartbeat:
-    hwid: str = "--"
+    hwid: str = "----"
     message: str = ""
     last_seen: float = 0.0
     last_heartbeat: float = 0.0
@@ -57,9 +58,9 @@ def _update_board_status(boards: dict[int, BoardHeartbeat], frame: ReceivedFrame
     if is_heartbeat:
         hwid_changed = False
         if len(frame.payload) >= 2:
-            hwid = f"{int.from_bytes(frame.payload[:2], byteorder='big'):04X}"
+            hwid = format_hwid(int.from_bytes(frame.payload[:2], byteorder="big"))
             # The firmware re-reads the HWID while running and sends a heartbeat at once on a change.
-            hwid_changed = status.hwid != "--" and hwid != status.hwid
+            hwid_changed = status.hwid != format_hwid(None) and hwid != status.hwid
             status.hwid = hwid
         # HeartbeatService starts its sequence at 1 on firmware boot.
         is_power_on = frame.sequence_id == 1 and status.last_heartbeat_sequence not in (0, 1)

@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 import trt.transport.serial_transport as serial_transport_module
 from trt.cli import app
-from trt.core.modes import HwidMatch, format_hwid, hwid_match, mode_id
+from trt.core.modes import HwidMatch, describe_hwid, format_hwid, hwid_match, mode_id
 from trt.repositories import board_cache
 from trt.services import board_discovery_service
 from trt.services.board_summary import BoardSummary
@@ -109,9 +109,9 @@ def test_mismatch_is_shown_identically_with_next_step(command: list[str]) -> Non
     assert "trt board update 201" in result.output
 
 
-def test_board_info_shows_decimal_values_and_details() -> None:
+def test_board_info_shows_pin_pattern_hex_and_details() -> None:
     result = runner.invoke(app, ["board", "info", "201"])
-    assert "read 2 / expected 2" in result.output
+    assert "read 0x02 / expected 0x02" in result.output
     assert "Revision" in result.output and "STM32L073RZ" in result.output
     assert "Capabilities" in result.output
 
@@ -123,3 +123,11 @@ def test_firmware_without_hwid_is_flagged() -> None:
     assert "---- / ----" in result.output
     assert "NO HWID" in result.output
     assert "trt board update 201" in result.output
+
+
+def test_hwid_has_one_representation_everywhere() -> None:
+    # Primary form: the ID-pin pattern. Secondary (where shown): hex. Out-of-range wire values: hex.
+    assert [format_hwid(v) for v in (0, 2, 3, 12, 15)] == ["0000", "0010", "0011", "1100", "1111"]
+    assert describe_hwid(2) == "0010 (0x02)"
+    assert describe_hwid(None) == "----"
+    assert format_hwid(0x2A) == describe_hwid(0x2A) == "0x2A"  # not a 4-pin pattern

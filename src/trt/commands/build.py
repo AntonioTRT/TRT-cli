@@ -15,7 +15,7 @@ import typer
 from rich.console import Console
 
 from trt.core.modes import MODE_NAME as _MODE_NAME
-from trt.core.modes import mode_id
+from trt.core.modes import format_hwid, mode_id
 
 console = Console()
 app = typer.Typer(help="Build board firmware without flashing", no_args_is_help=True)
@@ -61,7 +61,7 @@ def mode_for_hwid(cube_dir: Path, hwid: int) -> str | None:
     """The mode that matches a HWID, or None. Two files with the same mode ID are an error."""
     matches = [mode for mode in list_modes(cube_dir) if mode_id(mode) == hwid]
     if len(matches) > 1:
-        raise ValueError(f"Several modes claim HWID {hwid}: {', '.join(matches)}")
+        raise ValueError(f"Several modes claim HWID {format_hwid(hwid)}: {', '.join(matches)}")
     return matches[0] if matches else None
 
 

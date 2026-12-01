@@ -59,10 +59,23 @@ def hwid_match(hwid_read: int | None, hwid_expected: int | None) -> HwidMatch:
 
 
 def format_hwid(hwid: int | None) -> str:
-    """HWID as the ID-pin pattern, most significant pin first: 2 -> 0010; unknown -> ----."""
+    """HWID as the ID-pin pattern, most significant pin first: 2 -> 0010; unknown -> ----.
+
+    The one representation of a HWID in every TRT-CLI screen. A value that does not fit the
+    HWID_BITS ID pins (the wire field is 16 bits) is not a pin pattern and is shown in hex: 0x2A.
+    """
     if hwid is None:
         return "-" * HWID_BITS
+    if not 0 <= hwid < (1 << HWID_BITS):
+        return f"0x{hwid:02X}"
     return format(hwid, f"0{HWID_BITS}b")
+
+
+def describe_hwid(hwid: int | None) -> str:
+    """Pin pattern with the hex value as a secondary form: 2 -> '0010 (0x02)'."""
+    if hwid is None or not 0 <= hwid < (1 << HWID_BITS):
+        return format_hwid(hwid)
+    return f"{format_hwid(hwid)} (0x{hwid:02X})"
 
 
 

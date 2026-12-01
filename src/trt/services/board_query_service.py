@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from trt.core.modes import describe_hwid
 from trt.protocol.v01 import decode_info_payload
 from trt.services.board_service import resolve_serial_connection
 from trt.transport.serial_transport import SerialTransport
@@ -71,7 +72,7 @@ def decode_hwid(payload: bytes) -> int:
 
 
 def _hwid(payload: bytes) -> str:
-    return str(decode_hwid(payload))
+    return describe_hwid(decode_hwid(payload))
 
 
 _SIMPLE = {

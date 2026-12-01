@@ -107,12 +107,12 @@ def test_mode_for_hwid(cube_dir: Path) -> None:
     assert build.mode_for_hwid(cube_dir, 2) == "mode_0002_analog"
     assert build.mode_for_hwid(cube_dir, 3) is None
     (cube_dir / "Sources" / "modes" / "mode_0002_other.c").write_text("", encoding="utf-8")
-    with pytest.raises(ValueError, match="Several modes claim HWID 2"):
+    with pytest.raises(ValueError, match="Several modes claim HWID 0010"):
         build.mode_for_hwid(cube_dir, 2)
 
 
 def test_hwid_query(toolchain: dict[str, list[str]]) -> None:
-    assert BoardQueryService().query("201", "hwid").value == "2"
+    assert BoardQueryService().query("201", "hwid").value == "0010 (0x02)"
     FakeBoard.hwid = None
     with pytest.raises(QueryUnsupportedError):
         BoardQueryService().query("201", "hwid")
@@ -165,7 +165,7 @@ def test_update_rejects_hwid_without_application(cube_dir: Path, toolchain: dict
     FakeBoard.hwid = 3
     result = _update(cube_dir)
     assert result.exit_code == 1
-    assert "No mode for HWID 3" in result.output
+    assert "No mode for HWID 0011 (0x03)" in result.output
     assert toolchain == {"build": [], "flash": []}
 
 
