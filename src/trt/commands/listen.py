@@ -24,6 +24,7 @@ _PULSE_BRIGHT_S = 0.25
 
 @dataclass
 class BoardHeartbeat:
+    transport: str = "-"  # serial port the frames arrive on (COM9); chained boards will show I2C
     hwid: str = "----"
     message: str = ""
     last_seen: float = 0.0
@@ -34,11 +35,12 @@ class BoardHeartbeat:
 def _heartbeat_table(boards: dict[int, BoardHeartbeat], now: float) -> Table:
     table = Table(title="TRT heartbeat monitor")
     table.add_column("Board", width=5, min_width=5, max_width=5, no_wrap=True)
+    table.add_column("Transport", width=9, min_width=9, max_width=12, no_wrap=True, overflow="ellipsis")
     table.add_column("HWID", width=4, min_width=4, max_width=4, no_wrap=True)
     table.add_column("Message", width=18, min_width=18, max_width=18, no_wrap=True)
     for board_id, status in sorted(boards.items()):
         color = "bright_red" if now - status.last_heartbeat < _PULSE_BRIGHT_S else "dark_red"
-        table.add_row(str(board_id), status.hwid, Text(status.message, style=color))
+        table.add_row(str(board_id), status.transport, status.hwid, Text(status.message, style=color))
     return table
 
 
@@ -48,11 +50,15 @@ def _remove_stale_boards(boards: dict[int, BoardHeartbeat], now: float) -> None:
         del boards[board_id]
 
 
-def _update_board_status(boards: dict[int, BoardHeartbeat], frame: ReceivedFrame, now: float) -> None:
+def _update_board_status(
+    boards: dict[int, BoardHeartbeat], frame: ReceivedFrame, now: float, port: str | None = None
+) -> None:
     status = boards.get(frame.board_id)
     if status is None:
         status = BoardHeartbeat()
         boards[frame.board_id] = status
+    if port:
+        status.transport = port
 
     is_heartbeat = frame.is_event and frame.command == EVENT_HEARTBEAT
     if is_heartbeat:
@@ -100,10 +106,10 @@ def run_listen(board_id: str | None = None) -> None:
     opened_ports: list[int] = []
     worker_errors: list[Exception] = []
 
-    def on_frame(_port: str, frame: ReceivedFrame) -> None:
+    def on_frame(port: str, frame: ReceivedFrame) -> None:
         now = time.monotonic()
         with lock:
-            _update_board_status(boards, frame, now)
+            _update_board_status(boards, frame, now, port)
 
     def on_error(port: str, error: Exception) -> None:
         with lock:

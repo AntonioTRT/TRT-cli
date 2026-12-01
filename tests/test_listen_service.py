@@ -68,12 +68,12 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     table = FakeLive.instances[-1].final_table
     assert len(table.rows) == 2
     assert table.columns[0]._cells == ["101", "201"]
-    assert table.columns[1]._cells == ["----", "0010"]
-    assert [cell.plain for cell in table.columns[2]._cells] == [
+    assert table.columns[2]._cells == ["----", "0010"]
+    assert [cell.plain for cell in table.columns[3]._cells] == [
         "HEARTBEAT",
         "HEARTBEAT",
     ]
-    assert [column.width for column in table.columns] == [5, 4, 18]
+    assert [column.width for column in table.columns] == [5, 9, 4, 18]
     power_on_table = listen_command._heartbeat_table(
         {
             201: listen_command.BoardHeartbeat(
@@ -82,7 +82,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
         },
         10.0,
     )
-    assert [column.width for column in power_on_table.columns] == [5, 4, 18]
+    assert [column.width for column in power_on_table.columns] == [5, 9, 4, 18]
 
 
 def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
@@ -141,7 +141,7 @@ def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
     }
 
     table = listen_command._heartbeat_table(boards, now)
-    assert table.columns[2]._cells[1].style == "bright_red"
+    assert table.columns[3]._cells[1].style == "bright_red"
 
     listen_command._remove_stale_boards(boards, now)
     assert list(boards) == [201]
@@ -152,7 +152,7 @@ def test_heartbeat_returns_to_dark_red_after_pulse() -> None:
         hwid="0010", message="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
     )
     table = listen_command._heartbeat_table({201: status}, 10.4)
-    assert table.columns[2]._cells[0].style == "dark_red"
+    assert table.columns[3]._cells[0].style == "dark_red"
 
 
 def test_hwid_change_while_running_is_shown() -> None:
@@ -187,3 +187,14 @@ def test_listen_and_event_text_use_the_pin_pattern() -> None:
     odd = ReceivedFrame(board_id=201, sequence_id=5, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x2a")
     listen_command._update_board_status(boards, odd, now=2.0)
     assert boards[201].hwid == "0x2A"  # outside the 4 ID pins: hex, never a misleading pattern
+
+
+def test_listen_shows_the_transport_each_board_is_reached_on() -> None:
+    boards = {}
+    frame = ReceivedFrame(board_id=201, sequence_id=4, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x08")
+    listen_command._update_board_status(boards, frame, now=1.0, port="COM9")
+    assert boards[201].transport == "COM9"
+    table = listen_command._heartbeat_table(boards, now=1.0)
+    assert [column.header for column in table.columns] == ["Board", "Transport", "HWID", "Message"]
+    assert table.columns[1]._cells == ["COM9"]
+    assert table.columns[2]._cells == ["1000"]

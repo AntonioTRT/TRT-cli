@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from trt.core.modes import HwidMatch, format_hwid
+from trt.core.node import TransportType
 from trt.services.board_summary import BoardSummary
 
 _MATCH_STYLE = {
@@ -40,6 +41,13 @@ def _hwid_hex(hwid: int | None) -> str:
     return "-" if hwid is None else f"0x{hwid:02X}"
 
 
+def transport_label(summary: BoardSummary) -> str:
+    """How the host reaches a board: its serial port (COM9) for UART, `I2C` for a chained board."""
+    if summary.transport is TransportType.I2C:
+        return TransportType.I2C.value
+    return summary.port or "-"
+
+
 def render_boards_table(console: Console, summaries: Sequence[BoardSummary]) -> None:
     table = Table(
         show_header=True,
@@ -53,15 +61,17 @@ def render_boards_table(console: Console, summaries: Sequence[BoardSummary]) -> 
         caption="[dim]HWID: read from hardware / expected by the installed mode[/dim]",
     )
     table.add_column("Addr", style="bold cyan", no_wrap=True)
+    table.add_column("Transport", style="dim", no_wrap=True)
     table.add_column("Name", style="magenta", overflow="fold")
-    table.add_column("Firmware", no_wrap=True)
+    table.add_column("Firmware")  # may wrap as "0.1.0" / "#000001" on narrow consoles
     table.add_column("Mode", style="white", overflow="fold", min_width=12)
-    table.add_column("HWID", no_wrap=True)
-    table.add_column("Status", no_wrap=True)
+    table.add_column("HWID", no_wrap=True, min_width=11)
+    table.add_column("Status", no_wrap=True, min_width=8)  # never cut: MISMATCH
     for summary in summaries:
         firmware = f"{summary.firmware} #{summary.build_id}" if summary.build_id not in ("", "-") else summary.firmware
         table.add_row(
             summary.board_id,
+            transport_label(summary),
             summary.name,
             firmware,
             summary.active_mode or "[dim]-[/dim]",

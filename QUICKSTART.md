@@ -65,8 +65,8 @@ trt discover
 
 ```text
 Connected Boards
-Addr  Name           Firmware       Mode              HWID         Status
-201   am-modulation  0.1.0 #000001  mode_0002_analog  0010 / 0010  MATCH
+Addr  Transport  Name           Firmware       Mode              HWID         Status
+201   COM9       am-modulation  0.1.0 #000001  mode_0002_analog  0010 / 0010  MATCH
 HWID: read from hardware / expected by the installed mode
 ```
 

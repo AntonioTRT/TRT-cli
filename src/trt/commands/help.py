@@ -131,9 +131,12 @@ def show_help() -> None:
     _rows(
         [
             ("Arduino build", "trt build arduino mode_0000_base"),
-            ("", "Build the shared Arduino Base Mode without uploading."),
-            ("Arduino flash", "trt flash arduino uno"),
-            ("", "Upload the previously built project; Arduino board update is not implemented."),
+            ("", "Step 1: build the Arduino Base Mode (no upload)."),
+            ("Arduino flash", "trt flash arduino uno mode_0000_base --port COM6"),
+            ("", "Step 2: upload that build. It does not rebuild: run step 1"),
+            ("", "after every code change. Give --port when several boards are"),
+            ("", "connected; stop trt listen first (it holds the port)."),
+            ("", "Arduino board update is not implemented."),
         ]
     )
     _text("Before flashing, trt shows the detected HWID, the selected mode and")
@@ -199,7 +202,7 @@ def show_help() -> None:
             ("  trt flash stm32 --platformio", "Legacy PlatformIO build and upload"),
             ("  trt list-modes arduino", "List Arduino modes"),
             ("  trt build arduino <mode>", "Build an Arduino mode, no upload"),
-            ("  trt flash arduino uno [mode]", "Upload the previously built mode with PlatformIO"),
+            ("  trt flash arduino uno [mode] -p COMx", "Upload the last build (build first)"),
             ("  trt stm32 test", "Protocol self-test of an STM32 board"),
         ]
     )

@@ -131,3 +131,36 @@ def test_hwid_has_one_representation_everywhere() -> None:
     assert describe_hwid(2) == "0010 (0x02)"
     assert describe_hwid(None) == "----"
     assert format_hwid(0x2A) == describe_hwid(0x2A) == "0x2A"  # not a 4-pin pattern
+
+
+def test_boards_table_shows_transport_and_never_cuts_the_status() -> None:
+    from rich.console import Console
+
+    from trt.commands.board_view import render_boards_table
+    from trt.services.board_summary import BoardSummary
+
+    console = Console(width=80, record=True, color_system=None)
+    rows = [
+        BoardSummary("101", "mode_0000_base", "Arduino", "0.1.0", "000009", "mode_0000_base", 2, "COM6"),
+        BoardSummary("201", "am-modulation", "STM32", "0.1.0", "000001", "mode_0000_base", 8, "COM9"),
+    ]
+    render_boards_table(console, rows)
+    text = console.export_text()
+    assert "Addr  Transport" in text
+    assert "COM6" in text and "COM9" in text
+    assert text.count("MISMATCH") == 2  # 80 columns: Name/Mode fold, Status stays whole
+
+
+def test_transport_label_shows_the_port_or_i2c() -> None:
+    from trt.commands.board_view import transport_label
+    from trt.core.node import RuntimeRole, TransportType
+    from trt.services.board_summary import BoardSummary
+
+    direct = BoardSummary("201", "am-modulation", "STM32", "0.1.0", "000001", "mode_0000_base", 8, "COM9")
+    chained = BoardSummary(
+        "202", "am-modulation", "STM32", "0.1.0", "000001", "mode_0002_analog", 2, None,
+        role=RuntimeRole.SLAVE, transport=TransportType.I2C, parent="201",
+    )
+    assert direct.role is RuntimeRole.STANDALONE and direct.transport is TransportType.UART
+    assert transport_label(direct) == "COM9"
+    assert transport_label(chained) == "I2C"

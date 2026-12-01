@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from trt.core.models import Board
 from trt.core.modes import HwidMatch, hwid_match, mode_id
+from trt.core.node import RuntimeRole, TransportType
 from trt.transport.serial_transport import SerialTransport
 
 CMD_ACTIVE_MODE = 0x000A
@@ -31,6 +32,11 @@ class BoardSummary:
     active_mode: str | None
     hwid_read: int | None
     port: str | None = None
+    # Place in the system (trt.core.node). Today every discovered board is reached on its own serial
+    # port; chained boards (Phase 2) get transport I2C and the parent master's address.
+    role: RuntimeRole = RuntimeRole.STANDALONE
+    transport: TransportType = TransportType.UART
+    parent: str | None = None
 
     @property
     def hwid_expected(self) -> int | None:
