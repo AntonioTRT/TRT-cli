@@ -45,7 +45,7 @@ DEVELOPMENT = "Development (firmware build and flash)"
 INFORMATION = "Information"
 
 _EPILOG = (
-    "[bold]Board management[/bold] (ADDRESS = board address shown by [cyan]trt boards[/cyan], e.g. 201)\n"
+    "[bold]Board management[/bold] (ADDRESS = board address shown by [cyan]trt boards[/cyan], e.g. 201)\n"  # noqa: S608 - help text
     "  [cyan]trt board info ADDRESS[/cyan]            Board status: mode, HWID read / expected, MATCH\n"
     "  [cyan]trt board hwid ADDRESS[/cyan]            HWID of the connected daughter board\n"
     "  [cyan]trt board mode ADDRESS[/cyan]            Mode installed in the firmware\n"

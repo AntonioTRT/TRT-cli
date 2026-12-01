@@ -499,3 +499,25 @@ class TestDevMode:
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 
+
+
+
+class TestSimulatedCommandsOnRealBoards:
+    """Simulated (mock) board commands must never look like they acted on a real board."""
+
+    @pytest.mark.parametrize(
+        "args",
+        [["board", "reset", "201"], ["board", "reboot", "201"], ["board", "gpio", "read", "201", "PA5"],
+         ["board", "dac", "set", "0xC9", "1", "2048"]],
+    )
+    def test_refused_for_a_board_address(self, args: list[str]) -> None:
+        result = runner.invoke(app, args)
+        assert result.exit_code == 2
+        assert "not available on real boards" in result.output
+        assert "nothing was sent to board" in result.output
+        assert "(mock)" not in result.output
+
+    def test_reset_explains_how_to_restart(self) -> None:
+        result = runner.invoke(app, ["board", "reset", "201"])
+        text = " ".join(result.output.split())
+        assert "reset button" in text and "trt flash stm32" in text

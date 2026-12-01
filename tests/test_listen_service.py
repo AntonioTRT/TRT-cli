@@ -153,3 +153,24 @@ def test_heartbeat_returns_to_dark_red_after_pulse() -> None:
     )
     table = listen_command._heartbeat_table({201: status}, 10.4)
     assert table.columns[2]._cells[0].style == "dark_red"
+
+
+def test_hwid_change_while_running_is_shown() -> None:
+    boards = {}
+
+    def heartbeat(sequence_id: int, hwid: int) -> None:
+        listen_command._update_board_status(
+            boards,
+            ReceivedFrame(board_id=201, sequence_id=sequence_id, command=EVENT_HEARTBEAT, flags=0x02,
+                          payload=hwid.to_bytes(2, "big")),
+            now=float(sequence_id),
+        )
+
+    heartbeat(5, 0)
+    assert boards[201].message == "HEARTBEAT"  # first HWID seen: not a change
+    heartbeat(6, 2)
+    assert (boards[201].hwid, boards[201].message) == ("0002", "HWID CHANGED")
+    heartbeat(7, 2)
+    assert boards[201].message == "HEARTBEAT"
+    heartbeat(1, 0)  # a reboot with another HWID reports the reboot
+    assert boards[201].message == "HEARTBEAT POWER-ON"

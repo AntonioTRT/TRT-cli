@@ -135,3 +135,22 @@ def test_reply_to_each_attempt_is_matched_by_sequence_id(monkeypatch: pytest.Mon
 
     transport, _ = _transport(monkeypatch, board)
     assert transport.exchange_command(0x000B, "201").payload == b"ok"
+
+
+def test_line_noise_before_the_reply_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A booting board can emit bytes that look like a frame header with an impossible length.
+    noise = b"\xaa\x55\x01\x00" + struct.pack(">HHHH", 0, 0, 0, 0xFFFF)
+    transport, connection = _transport(
+        monkeypatch, lambda n, seq: noise + _frame(201, seq, 0x8003, payload=b"\x00\x02")
+    )
+    assert transport.exchange_command(0x000B, "201").payload == b"\x00\x02"
+    assert len(connection.writes) == 1
+
+
+def test_wait_for_event_detects_a_booted_board(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport, connection = _transport(monkeypatch, lambda n, seq: b"")
+    connection.pending = HEARTBEAT
+    assert transport.wait_for_event(1.0) is True
+    clock = iter(x * 0.6 for x in range(10))
+    monkeypatch.setattr(serial_transport_module.time, "monotonic", lambda: next(clock))
+    assert transport.wait_for_event(1.0) is False  # silent port

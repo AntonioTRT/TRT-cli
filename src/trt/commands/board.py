@@ -89,14 +89,14 @@ def board_status(
 def board_reset(
     board_id: str = typer.Argument(..., help="Board identifier"),
 ) -> None:
-    _render_action(_run_board_action(board_id, lambda service: service.reset(board_id)))
+    _render_action(_run_board_action(board_id, lambda service: service.reset(board_id), restart_hint=True))
 
 
 @board_app.command("reboot", hidden=True, help="Reboot the board into normal firmware")
 def board_reboot(
     board_id: str = typer.Argument(..., help="Board identifier"),
 ) -> None:
-    _render_action(_run_board_action(board_id, lambda service: service.reboot(board_id)))
+    _render_action(_run_board_action(board_id, lambda service: service.reboot(board_id), restart_hint=True))
 
 
 @board_app.command("capabilities", rich_help_panel=QUERY_PANEL, help="List the capabilities the board advertised at discovery")
@@ -627,7 +627,43 @@ def debug_shell(
     console.print()
 
 
-def _run_board_action(board_id: str, action: Callable[[BoardService], BoardActionResult]) -> BoardActionResult:
+def _is_board_address(board_id: str) -> bool:
+    try:
+        int(board_id, 0)
+    except ValueError:
+        return board_id.isdigit()
+    return True
+
+
+def _refuse_simulated_command(board_id: str, restart_hint: bool = False) -> None:
+    """Simulated commands must never look like they acted on a real board."""
+    import sys
+
+    words = sys.argv[1:]
+    if board_id in words:  # "trt board reset 201" -> "trt board reset"
+        command = " ".join(["trt", *(word for word in words[: words.index(board_id)] if not word.startswith("-"))])
+    else:
+        command = "This command"
+    console.print(
+        f"\n  [yellow]{command} is not available on real boards:[/yellow] TRT-Core has no such command yet, "
+        f"so nothing was sent to board {board_id}."
+    )
+    if restart_hint:
+        console.print(
+            "  To restart the board: press its reset button, power-cycle it, or run "
+            "[cyan]trt flash stm32[/cyan] (the board restarts after programming)."
+        )
+    console.print()
+    raise typer.Exit(2)
+
+
+def _run_board_action(
+    board_id: str, action: Callable[[BoardService], BoardActionResult], restart_hint: bool = False
+) -> BoardActionResult:
+    # Every caller is a simulated (mock-only) command. Mock board IDs such as "board0" still work for
+    # tests and demos; a numeric board address means a real board, and the mock must not answer for it.
+    if _is_board_address(board_id):
+        _refuse_simulated_command(board_id, restart_hint)
     service = BoardService()
     try:
         return action(service)

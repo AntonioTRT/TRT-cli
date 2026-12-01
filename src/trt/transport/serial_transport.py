@@ -130,6 +130,23 @@ class SerialTransport(Transport):
         after = f" after {tries} attempts" if tries > 1 else ""
         raise TimeoutError(f"No TRT response received from {self.port}{after}{detail}")
 
+    def wait_for_event(self, timeout: float) -> bool:
+        """Wait up to ``timeout`` seconds for an event frame (e.g. the heartbeat a board sends right
+        after booting). Returns True when one arrived. Used to tell a board that is still booting from
+        a port without a TRT board."""
+        if serial is None:
+            return False
+        connection = self._get_connection()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                raw_frame = self._read_raw_frame(connection)
+            except (TimeoutError, ValueError):
+                continue
+            if raw_frame[3] & self._FLAG_EVENT:
+                return True
+        return False
+
     def _await_reply(self, connection: Any, sequence_id: int) -> tuple[Frame | None, bool]:
         """Read frames until the reply to ``sequence_id`` or the timeout.
 
@@ -143,8 +160,10 @@ class SerialTransport(Transport):
             except TimeoutError:
                 return None, alive
             except ValueError as error:
+                # Line noise, e.g. bootloader output while a board restarts: skip it and resynchronise
+                # on the next sync word instead of failing the request.
                 _protocol_debug(f"RX {self.port} rejected malformed frame: {error}")
-                raise
+                continue
             alive = True
             board_id = int.from_bytes(raw_frame[4:6], "big")
             frame_sequence = int.from_bytes(raw_frame[6:8], "big")
@@ -331,4 +350,4 @@ class SerialTransport(Transport):
 
 def _protocol_debug(message: str) -> None:
     if os.environ.get("TRT_PROTOCOL_DEBUG", "").lower() in {"1", "true", "yes", "on"}:
-        print(f"[TRT protocol] {message}", file=sys.stderr, flush=True)
+        print(f"[TRT protocol] {message}", file=sys.stderr, flush=True)  # noqa: T201 - opt-in debug trace

@@ -34,10 +34,14 @@ from trt.repositories.board_repository import BoardRepository
 from trt.services.board_summary import META_FAMILY, mode_metadata, read_mode_state
 from trt.transport.serial_transport import SerialTransport
 
+# After a silent first probe, how long to wait for the board's first heartbeat (boot finished).
+# Covers the Arduino Uno bootloader after the reset that opening its serial port causes.
+_BOOT_WAIT_S = 2.0
+
 
 def _discovery_debug(message: str) -> None:
     if os.environ.get("TRT_PROTOCOL_DEBUG", "").lower() in {"1", "true", "yes", "on"}:
-        print(f"[TRT discovery] {message}", file=sys.stderr, flush=True)
+        print(f"[TRT discovery] {message}", file=sys.stderr, flush=True)  # noqa: T201 - opt-in debug trace
 
 
 class BoardDiscoveryService:
@@ -93,6 +97,12 @@ class BoardDiscoveryService:
                 try:
                     if candidate_board_id == "2":
                         board = self._probe_stm32(transport, candidate_board_id, port)
+                        if board is None and transport.wait_for_event(_BOOT_WAIT_S):
+                            # Opening the port reset the board (Arduino auto-reset) or it was just
+                            # flashed: the first request reached the bootloader. Its first heartbeat
+                            # says the firmware is up, so ask again.
+                            _discovery_debug(f"PROBE {port}: heartbeat after boot, retrying")
+                            board = self._probe_stm32(transport, candidate_board_id, port)
                         if board is not None:
                             return board
                         continue

@@ -427,7 +427,7 @@ def test_arduino_discovery_reuses_serial_port_after_initial_reset_timeout(
 ) -> None:
     class ResettingArduinoTransport(SerialTransport):
         Frame = SerialTransport.Frame
-        instances: list["ResettingArduinoTransport"] = []
+        instances: list[ResettingArduinoTransport] = []
 
         def __init__(self, port: str, baudrate: int, timeout: float = 1.0) -> None:
             self.port = port
@@ -463,6 +463,9 @@ def test_arduino_discovery_reuses_serial_port_after_initial_reset_timeout(
         def decode_capabilities(self, payload: bytes):
             return SerialTransport(port=self.port).decode_capabilities(payload)
 
+        def wait_for_event(self, timeout: float) -> bool:
+            return False  # this older image sends no heartbeat
+
         def close(self) -> None:
             self.closed = True
 
@@ -477,6 +480,36 @@ def test_arduino_discovery_reuses_serial_port_after_initial_reset_timeout(
     transport = ResettingArduinoTransport.instances[0]
     assert transport.commands[:5] == [0x0001, 0x0003, 0x0002, 0x0006, 0x0007]
     assert transport.closed
+
+
+def test_discovery_retries_ping_after_the_boot_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Opening the port resets an Uno: the first PING reaches the bootloader and is lost. The board's
+    # first heartbeat says it has booted, so discovery asks again on the same open port.
+    class BootingTransport(FakeStm32Transport):
+        pings = 0
+        waited: list[float] = []
+
+        def exchange_command(self, command: int, board_id: str) -> SerialTransport.Frame:
+            if command == 0x0001:
+                BootingTransport.pings += 1
+                if BootingTransport.pings == 1:
+                    raise TimeoutError("request lost in the bootloader")
+            return super().exchange_command(command, board_id)
+
+        def wait_for_event(self, timeout: float) -> bool:
+            BootingTransport.waited.append(timeout)
+            return True
+
+        def close(self) -> None:
+            pass
+
+    FakeStm32Transport.commands = []
+    BootingTransport.pings, BootingTransport.waited = 0, []
+    monkeypatch.setattr(board_discovery_service, "SerialTransport", BootingTransport)
+    boards = board_discovery_service.BoardDiscoveryService().discover_serial(["COM6"])
+    assert [board.identity.board_id for board in boards] == ["2"]
+    assert BootingTransport.pings == 2
+    assert BootingTransport.waited == [board_discovery_service._BOOT_WAIT_S]
 
 
 def test_board_info_resolves_cached_stm32_port_and_shows_v01_data(

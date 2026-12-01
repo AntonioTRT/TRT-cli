@@ -55,11 +55,20 @@ def _update_board_status(boards: dict[int, BoardHeartbeat], frame: ReceivedFrame
 
     is_heartbeat = frame.is_event and frame.command == EVENT_HEARTBEAT
     if is_heartbeat:
-        if len(frame.payload) == 2:
-            status.hwid = f"{int.from_bytes(frame.payload, byteorder='big'):04X}"
+        hwid_changed = False
+        if len(frame.payload) >= 2:
+            hwid = f"{int.from_bytes(frame.payload[:2], byteorder='big'):04X}"
+            # The firmware re-reads the HWID while running and sends a heartbeat at once on a change.
+            hwid_changed = status.hwid != "--" and hwid != status.hwid
+            status.hwid = hwid
         # HeartbeatService starts its sequence at 1 on firmware boot.
         is_power_on = frame.sequence_id == 1 and status.last_heartbeat_sequence not in (0, 1)
-        status.message = "HEARTBEAT POWER-ON" if is_power_on else "HEARTBEAT"
+        if is_power_on:
+            status.message = "HEARTBEAT POWER-ON"
+        elif hwid_changed:
+            status.message = "HWID CHANGED"
+        else:
+            status.message = "HEARTBEAT"
         status.last_heartbeat_sequence = frame.sequence_id
         status.last_heartbeat = now
     else:

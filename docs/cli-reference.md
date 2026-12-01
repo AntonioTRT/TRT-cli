@@ -378,7 +378,7 @@ Callable, but not shown by `trt`, `trt --help`, `trt help` or `trt board --help`
 | `trt list-programs ...`, `trt board active-program <address>` | Aliases of `trt list-modes`, `trt board mode` |
 | `trt lcd info / reset / clear / write "<text>"` | Simulated: prints `(mock: no hardware connected)` |
 | `trt led on / off / blink / brightness <n> / color <r> <g> <b>` | Simulated |
-| `trt board gpio list / read / write <address> ...`, `pwm`, `adc`, `dac`, `i2c`, `spi`, `debug`, `modules`, `reset`, `reboot` | Simulated; syntax `trt board <group> <command> <address> [args]`, e.g. `trt board gpio read 201 PA5` |
+| `trt board gpio list / read / write ...`, `pwm`, `adc`, `dac`, `i2c`, `spi`, `debug`, `modules`, `reset`, `reboot` | Simulated (mock board IDs such as `board0` only). With a real board address (`201`) they refuse with exit code 2 and send nothing: TRT-Core has no such commands yet. To restart a board: reset button, power cycle, or `trt flash stm32`. |
 | `trt board status <address>` | Reads the discovery cache (always `ready`); use `trt boards` / `trt board info` |
 | `trt protocol info / version` | Outdated placeholder describing an earlier protocol design; the implemented protocol is TRT-core V0.1 |
 
