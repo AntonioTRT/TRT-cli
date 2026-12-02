@@ -10,6 +10,7 @@ installed mode and the outcome are shown. Nothing is blocked: Base Mode is safe 
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,9 @@ from rich.markup import escape
 from rich.table import Table
 
 from trt.commands.build import (
+    BOARDS,
+    DEFAULT_BOARD,
+    board_option,
     ensure_built,
     ensure_stm32_tools,
     list_arduino_modes,
@@ -76,6 +80,12 @@ def flash_stm32(
     platformio: bool = typer.Option(
         False, "--platformio", help="Build and upload the legacy PlatformIO project instead"
     ),
+    board: str | None = typer.Option(
+        None,
+        "--board",
+        callback=board_option,
+        help=f"Target board: {', '.join(BOARDS)}. Default: detected from the ST-LINK target, else {DEFAULT_BOARD}",
+    ),
 ) -> None:
     if platformio:
         if program or upgrade:
@@ -91,17 +101,18 @@ def flash_stm32(
     if selected not in available:
         raise typer.BadParameter(f"Unknown mode '{selected}'. Available: {', '.join(available) or 'none'}.")
 
+    board = board or _detect_board()
     before = _locate(port)
     target_port = before.port if before else port
-    _print_target(before, selected, cube_dir if upgrade else None)
+    _print_target(before, selected, cube_dir if upgrade else None, board)
 
-    _install(cube_dir, selected)
+    _install(cube_dir, selected, board)
     after = _after_flash(target_port, selected)
     if not upgrade:
         _print_next_step(after)
         console.print()
         return
-    _upgrade(cube_dir, after, target_port)
+    _upgrade(cube_dir, after, target_port, board)
 
 
 @app.command(
@@ -153,8 +164,8 @@ def _locate(port: str | None) -> BoardSummary | None:
         raise typer.Exit(1) from error
 
 
-def _install(cube_dir: Path, mode: str) -> None:
-    elf = ensure_built(cube_dir, mode)
+def _install(cube_dir: Path, mode: str, board: str = DEFAULT_BOARD) -> None:
+    elf = ensure_built(cube_dir, mode, board)
     flash_stm32_elf(elf, mode)
 
 
@@ -172,7 +183,7 @@ def _after_flash(port: str | None, mode: str) -> BoardSummary | None:
     return after
 
 
-def _upgrade(cube_dir: Path, after: BoardSummary | None, port: str | None) -> None:
+def _upgrade(cube_dir: Path, after: BoardSummary | None, port: str | None, board: str = DEFAULT_BOARD) -> None:
     if after is None or after.hwid_read is None:
         console.print("\n  [red]Upgrade stopped: the board did not report its HWID after Base Mode was flashed.[/red]\n")
         raise typer.Exit(1)
@@ -192,7 +203,7 @@ def _upgrade(cube_dir: Path, after: BoardSummary | None, port: str | None) -> No
         return
 
     console.print(f"\n  [cyan]Upgrade:[/cyan] HWID {format_hwid(after.hwid_read)} -> {required}")
-    _install(cube_dir, required)
+    _install(cube_dir, required, board)
     final = _after_flash(port or after.port, required)
     if final is None or final.match is not HwidMatch.MATCH or final.active_mode != required:
         reported = final.active_mode if final else "nothing"
@@ -205,12 +216,15 @@ def _hwid(value: int | None) -> str:
     return "unknown" if value is None else format_hwid(value)
 
 
-def _print_target(before: BoardSummary | None, selected: str, cube_dir: Path | None) -> None:
+def _print_target(
+    before: BoardSummary | None, selected: str, cube_dir: Path | None, board: str = DEFAULT_BOARD
+) -> None:
     """Show the target board, the mode to install and what the result will be (information only)."""
     table = Table(show_header=False, box=None, padding=(0, 2))
     table.add_column(style="cyan", no_wrap=True)
     table.add_column()
     detected = before.hwid_read if before else None
+    table.add_row("MCU board", BOARDS[board][1])
     if before is None:
         table.add_row("Target board", "[yellow]no TRT board answered[/yellow] (blank chip or no TRT firmware)")
     else:
@@ -255,6 +269,37 @@ def _print_next_step(after: BoardSummary | None) -> None:
             f"  {running}. Install the matching mode: [cyan]trt board update {after.board_id}[/cyan] "
             "(or [cyan]trt flash stm32 --upgrade[/cyan])"
         )
+
+
+def _detect_board() -> str:
+    """Board name from the DEV_ID the ST-LINK reads from the target (L073 0x447, L476 0x415).
+
+    Falls back to the default board when nothing can be read (no programmer, no probe): the flash step that
+    follows then reports the real problem. A chip that is neither supported board is refused.
+    """
+    ensure_stm32_tools(("STM32_Programmer_CLI",))
+    programmer = shutil.which("STM32_Programmer_CLI")
+    if programmer is None:
+        return DEFAULT_BOARD
+    try:
+        output = subprocess.check_output(
+            [programmer, "-c", "port=SWD"], stderr=subprocess.STDOUT, text=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
+        return DEFAULT_BOARD
+    match = re.search(r"Device ID\s*:\s*0x([0-9A-Fa-f]+)", output)
+    if match is None:
+        return DEFAULT_BOARD
+    device_id = int(match.group(1), 16)
+    for name, (known_id, label) in BOARDS.items():
+        if known_id == device_id:
+            console.print(f"  [cyan]Detected[/cyan] {label} over ST-LINK")
+            return name
+    console.print(
+        f"\n  [red]Unsupported STM32 (device ID 0x{device_id:03X}).[/red] "
+        f"Supported boards: {', '.join(BOARDS)}.\n"
+    )
+    raise typer.Exit(1)
 
 
 def flash_stm32_elf(elf: Path, name: str) -> None:

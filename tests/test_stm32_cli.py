@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 import trt.transport.serial_transport as serial_transport_module
@@ -343,6 +344,7 @@ def _fake_toolchain(monkeypatch: pytest.MonkeyPatch, tools: set[str]) -> list[li
     monkeypatch.setattr(build.shutil, "which", lambda tool: tool if tool in tools else None)
     monkeypatch.setattr(build, "cubeide_tool_dirs", list)
     monkeypatch.setattr(flash.shutil, "which", lambda tool: tool if tool in tools else None)
+    monkeypatch.setattr(flash, "_detect_board", lambda: build.DEFAULT_BOARD)  # no ST-LINK in tests
     return called
 
 
@@ -573,3 +575,59 @@ def test_list_modes_does_not_run_build_tools(
     assert result.exit_code == 0
     assert called == []
     assert not (tmp_path / "TRT-stm32" / "am modulation" / "artifacts").exists()
+
+
+def test_build_for_l476rg_selects_board_and_keeps_artifacts_apart(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cube_dir = _cubeide_project(tmp_path)
+    called = _fake_toolchain(monkeypatch, {"cmake", "arm-none-eabi-gcc", "ninja"})
+    result = runner.invoke(
+        app,
+        ["build", "stm32", "mode_0012_blink", "--board", "nucleo-l476rg", "--project-dir", str(tmp_path / "TRT-stm32")],
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "-DTRT_BOARD=nucleo-l476rg" in called[0]
+    assert (cube_dir / "artifacts" / "nucleo-l476rg" / "mode_0012_blink" / "mode_0012_blink.elf").is_file()
+    assert not (cube_dir / "artifacts" / "mode_0012_blink").exists()  # the L073RZ artifact is untouched
+
+
+def test_default_build_does_not_pass_a_board(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _cubeide_project(tmp_path)
+    called = _fake_toolchain(monkeypatch, {"cmake", "arm-none-eabi-gcc", "ninja"})
+    assert _build("mode_0012_blink", tmp_path).exit_code == 0
+    assert not any(arg.startswith("-DTRT_BOARD") for arg in called[0])
+
+
+def test_unknown_board_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _cubeide_project(tmp_path)
+    _fake_toolchain(monkeypatch, {"cmake", "arm-none-eabi-gcc", "ninja"})
+    result = runner.invoke(
+        app, ["build", "stm32", "mode_0012_blink", "--board", "nucleo-f401re", "--project-dir", str(tmp_path / "TRT-stm32")]
+    )
+    assert result.exit_code != 0
+
+
+@pytest.mark.parametrize(
+    ("programmer_output", "expected"),
+    [
+        ("Device ID    : 0x415\nDevice name  : STM32L47x/L48x", "nucleo-l476rg"),
+        ("Device ID    : 0x447\nDevice name  : STM32L07x/L08x", "nucleo-l073rz"),
+        ("no probe output at all", "nucleo-l073rz"),
+    ],
+)
+def test_flash_detects_the_board_from_the_stlink_device_id(
+    monkeypatch: pytest.MonkeyPatch, programmer_output: str, expected: str
+) -> None:
+    monkeypatch.setattr(flash.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(flash, "ensure_stm32_tools", lambda tools: [])
+    monkeypatch.setattr(flash.subprocess, "check_output", lambda *args, **kwargs: programmer_output)
+    assert flash._detect_board() == expected
+
+
+def test_flash_refuses_an_unsupported_chip(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(flash.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(flash, "ensure_stm32_tools", lambda tools: [])
+    monkeypatch.setattr(flash.subprocess, "check_output", lambda *args, **kwargs: "Device ID : 0x413")
+    with pytest.raises(typer.Exit):
+        flash._detect_board()

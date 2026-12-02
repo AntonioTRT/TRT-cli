@@ -23,6 +23,21 @@ app = typer.Typer(help="Build board firmware without flashing", no_args_is_help=
 MODES_SUBDIR = Path("Sources") / "modes"
 ARTIFACTS_SUBDIR = Path("artifacts")
 LATEST_MANIFEST = "latest.json"
+
+# The two supported STM32 boards. Name -> (ST-LINK DEV_ID of the chip, label). The first is the reference
+# and the default; its build/artifact paths are unchanged, the other board's live under build/<board>/ and
+# artifacts/<board>/. The name is also the firmware's CMake TRT_BOARD value.
+DEFAULT_BOARD = "nucleo-l073rz"
+BOARDS: dict[str, tuple[int, str]] = {
+    "nucleo-l073rz": (0x447, "NUCLEO-L073RZ (STM32L073RZ)"),
+    "nucleo-l476rg": (0x415, "NUCLEO-L476RG (STM32L476RG)"),
+}
+
+
+def board_option(value: str | None) -> str | None:
+    if value is not None and value not in BOARDS:
+        raise typer.BadParameter(f"Unknown board '{value}'. Supported: {', '.join(BOARDS)}.")
+    return value
 # Where STM32CubeIDE bundles its toolchain, searched when a tool is not on PATH.
 # Where STM32CubeIDE bundles its toolchain: (install root, glob of the plugin tool folders).
 # Windows: C:/ST/STM32CubeIDE_2.2.0/STM32CubeIDE/plugins/...; Linux: /opt/st/stm32cubeide_2.2.0/plugins/...;
@@ -147,13 +162,14 @@ def run_checked(command: list[str], failure: str) -> None:
         raise typer.Exit(result.returncode)
 
 
-def artifact_path(cube_dir: Path, program: str) -> Path:
-    return cube_dir / ARTIFACTS_SUBDIR / program / f"{program}.elf"
+def artifact_path(cube_dir: Path, program: str, board: str = DEFAULT_BOARD) -> Path:
+    root = cube_dir / ARTIFACTS_SUBDIR
+    return (root if board == DEFAULT_BOARD else root / board) / program / f"{program}.elf"
 
 
 # Everything compiled into an STM32 image, relative to the CubeIDE project (see its CMakeLists.txt).
 _SOURCE_DIRS = ("Sources", "Startup", "../../trt-core/core", "../../trt-core/modules", "../../boards/stm32/runtime")
-_SOURCE_FILES = ("CMakeLists.txt", "cubeide-gcc.cmake", "STM32L073RZTX_FLASH.ld")
+_SOURCE_FILES = ("CMakeLists.txt", "cubeide-gcc.cmake", "STM32L073RZTX_FLASH.ld", "STM32L476RGTX_FLASH.ld")
 _SOURCE_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".s", ".S"}
 
 
@@ -172,18 +188,18 @@ def _newest_source_mtime(cube_dir: Path) -> float:
     return newest
 
 
-def artifact_is_current(cube_dir: Path, mode: str) -> bool:
+def artifact_is_current(cube_dir: Path, mode: str, board: str = DEFAULT_BOARD) -> bool:
     """True when the stored build of ``mode`` exists and is newer than every source compiled into it."""
-    elf = artifact_path(cube_dir, mode)
+    elf = artifact_path(cube_dir, mode, board)
     return elf.is_file() and elf.stat().st_mtime >= _newest_source_mtime(cube_dir)
 
 
-def ensure_built(cube_dir: Path, mode: str) -> Path:
+def ensure_built(cube_dir: Path, mode: str, board: str = DEFAULT_BOARD) -> Path:
     """Return the .elf of ``mode``, building it first when it is missing or older than its sources."""
-    if artifact_is_current(cube_dir, mode):
+    if artifact_is_current(cube_dir, mode, board):
         console.print(f"  [dim]Using the up-to-date build of {mode}.[/dim]")
-        return artifact_path(cube_dir, mode)
-    return build_stm32_mode(cube_dir, mode)
+        return artifact_path(cube_dir, mode, board)
+    return build_stm32_mode(cube_dir, mode, board)
 
 
 @app.command("stm32", help="Build an STM32 mode (with TRT-Core) without flashing")
@@ -198,16 +214,20 @@ def build_stm32(
         dir_okay=True,
         readable=True,
     ),
+    board: str = typer.Option(
+        DEFAULT_BOARD, "--board", callback=board_option, help=f"Target board: {', '.join(BOARDS)}"
+    ),
 ) -> None:
     cube_dir = resolve_cubeide_dir(project_dir)
     available = list_modes(cube_dir)
     if not _MODE_NAME.match(program) or program not in available:
         raise typer.BadParameter(f"Unknown mode '{program}'. Available: {', '.join(available) or 'none'}.")
-    build_stm32_mode(cube_dir, program)
-    console.print(f"  Flash it with: trt flash stm32 {program}\n")
+    build_stm32_mode(cube_dir, program, board)
+    suffix = "" if board == DEFAULT_BOARD else f" --board {board}"
+    console.print(f"  Flash it with: trt flash stm32 {program}{suffix}\n")
 
 
-def build_stm32_mode(cube_dir: Path, program: str) -> Path:
+def build_stm32_mode(cube_dir: Path, program: str, board: str = DEFAULT_BOARD) -> Path:
     """Build one mode (TRT-Core and Base Mode included) and store it as an artifact; returns the stored .elf."""
     ensure_stm32_tools(("ninja",))
     missing = ensure_stm32_tools(("cmake", "arm-none-eabi-gcc"))
@@ -220,17 +240,19 @@ def build_stm32_mode(cube_dir: Path, program: str) -> Path:
         raise typer.Exit(1)
 
     # A build directory per program keeps CubeIDE's own Debug/ build untouched.
-    build_dir = cube_dir / "build" / program
+    build_dir = cube_dir / "build" / program if board == DEFAULT_BOARD else cube_dir / "build" / board / program
     configure = [
         "cmake", "-S", str(cube_dir), "-B", str(build_dir),
         f"-DCMAKE_TOOLCHAIN_FILE={cube_dir / 'cubeide-gcc.cmake'}",
         "-DCMAKE_BUILD_TYPE=Debug",
         f"-DACTIVE_MODE={mode_macro(program)}",
     ]
+    if board != DEFAULT_BOARD:
+        configure.append(f"-DTRT_BOARD={board}")
     if shutil.which("ninja"):
         configure[1:1] = ["-G", "Ninja"]
 
-    console.print(f"  [cyan]Building[/cyan] {program} (TRT-Core included) in {build_dir}")
+    console.print(f"  [cyan]Building[/cyan] {program} for {BOARDS[board][1]} (TRT-Core included) in {build_dir}")
     run_checked(configure, "CMake configure failed")
     run_checked(["cmake", "--build", str(build_dir)], "Build failed")
 
@@ -239,11 +261,12 @@ def build_stm32_mode(cube_dir: Path, program: str) -> Path:
         console.print("\n  [red]Build finished but no .elf was produced.[/red]\n")
         raise typer.Exit(1)
 
-    stored = artifact_path(cube_dir, program)
+    stored = artifact_path(cube_dir, program, board)
     stored.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(elf, stored)
     manifest = {
         "mode": program,
+        "board": board,
         "elf": str(stored),
         "built_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }

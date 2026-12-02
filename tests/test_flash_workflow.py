@@ -73,6 +73,7 @@ def toolchain(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
         monkeypatch.setattr(module.subprocess, "run", fake_run)
         monkeypatch.setattr(module.shutil, "which", lambda tool: tool if tool in tools else None)
     monkeypatch.setattr(build, "cubeide_tool_dirs", list)
+    monkeypatch.setattr(flash, "_detect_board", lambda: build.DEFAULT_BOARD)  # no ST-LINK in tests
     monkeypatch.setattr(flash, "find_target", lambda port=None: FakeBoard.summary())
     monkeypatch.setattr(flash, "wait_for_target", lambda port, timeout=20.0, interval=1.0: FakeBoard.summary())
     return calls
