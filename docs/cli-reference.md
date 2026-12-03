@@ -261,6 +261,24 @@ that the firmware and TRT-Core are running and that the board -> PC link works; 
 or rewiring. It does **not** prove that the board receives commands: heartbeats with failing commands
 mean the board is not receiving (reset it, or reflash with `trt board update`).
 
+### trt listen-verbose
+
+```powershell
+trt listen-verbose         # every frame from every board, one plain line each (Ctrl+C to stop)
+```
+
+No table: time since start, port, board address, sequence number and the decoded frame. Boards that
+chain over I2C (TRT-Core `kChainLinkEvents`) also report each frame on the I2C link (event `0x9004`):
+
+```text
+ time [s]  port   board  seq    frame
+    0.242  COM9     201  #441   HEARTBEAT HWID=0000
+    0.251  COM9     201  #648   I2C master port 1 sent PING board 202: ok
+    0.261  COM9     201  #649   I2C master port 1 received ACK board 202: ok
+```
+
+`NO ACK (nothing answers I2C address 0x10)` means no slave is listening on the master's I2C port.
+
 Every board command handles heartbeats on the same line automatically: event frames and late replies
 to earlier requests are skipped, and a request lost to a heartbeat collision is sent again (up to two
 more times). `No TRT response received ... after 3 attempts (only event frames)` therefore means the

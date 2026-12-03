@@ -153,6 +153,7 @@ def show_help() -> None:
         [
             ("trt listen", "print heartbeats and events from all boards"),
             ("trt board listen <address>", "print them from one board"),
+            ("trt listen-verbose", "every frame as one plain line, incl. I2C chain traffic"),
         ]
     )
     _text("Output: [bold]Board 201: HEARTBEAT[/bold], once per second.")
@@ -190,6 +191,7 @@ def show_help() -> None:
         [
             ("  trt listen", "Heartbeat and events from all boards"),
             ("  trt board listen <address>", "Heartbeat and events from one board"),
+            ("  trt listen-verbose", "Every frame as a plain line, incl. I2C chain traffic"),
         ]
     )
     console.print("[bold]  Development[/bold]  [dim](STM32 and Arduino firmware)[/dim]")

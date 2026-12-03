@@ -13,7 +13,7 @@ MAX_FRAME_SIZE = 256
 
 FLAG_EVENT = 0x02
 EVENT_HEARTBEAT = 0x9001
-EVENT_CHAIN_LINK = 0x9002  # chaining diagnostics: one frame on the I2C link (see listen_service)
+EVENT_CHAIN_LINK = 0x9004  # chaining diagnostics: one frame on the I2C link (see listen_service)
 
 
 @dataclass(frozen=True)

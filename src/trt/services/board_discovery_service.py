@@ -15,6 +15,8 @@ from trt.core.models import (
     TransportConfig,
     TransportType,
 )
+from trt.core.node import CMD_CHAIN_TOPOLOGY, RuntimeRole, decode_chain_topology
+from trt.core.node import TransportType as NodeTransport
 from trt.protocol.models import (
     BoardInfoRequest,
     BuildIdRequest,
@@ -31,7 +33,14 @@ from trt.protocol.serial_protocol_client import SerialProtocolClient
 from trt.protocol.v01 import decode_info_payload
 from trt.repositories.board_cache import SerialConnection, save_serial_connections
 from trt.repositories.board_repository import BoardRepository
-from trt.services.board_summary import META_FAMILY, mode_metadata, read_mode_state
+from trt.services.board_summary import (
+    META_FAMILY,
+    META_PARENT,
+    META_ROLE,
+    META_TRANSPORT,
+    mode_metadata,
+    read_mode_state,
+)
 from trt.transport.serial_transport import SerialTransport
 
 # After a silent first probe, how long to wait for the board's first heartbeat (boot finished).
@@ -69,18 +78,25 @@ class BoardDiscoveryService:
         self.repository = BoardRepository(registry)
         return self.repository.get_all()
 
-    def discover_serial(self, ports: list[str] | None = None) -> list[Board]:
-        """Probe serial ports (all available ports when ``ports`` is None)."""
+    def discover_serial(self, ports: list[str] | None = None, include_chained: bool = True) -> list[Board]:
+        """Probe serial ports (all available ports when ``ports`` is None).
+
+        With ``include_chained``, a master's chained boards (202 behind 201) are probed through it and
+        listed too; their connection is the master's serial port.
+        """
         registry = BoardRegistry()
         connections: dict[str, SerialConnection] = {}
         for port in SerialTransport.available_ports() if ports is None else ports:
-            board = self._probe_port(port)
-            if board is not None:
-                registry.register(board)
-                if board.transport and board.transport.port:
-                    connections[board.identity.board_id] = {
-                        "port": board.transport.port,
-                        "baudrate": board.transport.baudrate or 115200,
+            chained: list[Board] | None = [] if include_chained else None
+            board = self._probe_port(port, chained)
+            for found in [board, *(chained or [])]:
+                if found is None:
+                    continue
+                registry.register(found)
+                if found.transport and found.transport.port:
+                    connections[found.identity.board_id] = {
+                        "port": found.transport.port,
+                        "baudrate": found.transport.baudrate or 115200,
                     }
 
         self.repository = BoardRepository(registry)
@@ -88,7 +104,7 @@ class BoardDiscoveryService:
             save_serial_connections(connections)
         return self.repository.get_all()
 
-    def _probe_port(self, port: str) -> Board | None:
+    def _probe_port(self, port: str, chained: list[Board] | None = None) -> Board | None:
         # Keep one port open across candidates: opening an Uno serial port can reset it.
         transport = SerialTransport(port=port, baudrate=115200, timeout=1.0)
         try:
@@ -104,6 +120,8 @@ class BoardDiscoveryService:
                             _discovery_debug(f"PROBE {port}: heartbeat after boot, retrying")
                             board = self._probe_stm32(transport, candidate_board_id, port)
                         if board is not None:
+                            if chained is not None:
+                                chained.extend(self._probe_chain(transport, board, port))
                             return board
                         continue
 
@@ -150,6 +168,33 @@ class BoardDiscoveryService:
             return None
         finally:
             transport.close()
+
+    def _probe_chain(self, transport: SerialTransport, master: Board, port: str) -> list[Board]:
+        """Boards chained behind ``master`` (CHAIN_TOPOLOGY), each probed through it over I2C."""
+        master_id = master.identity.board_id
+        try:
+            frame = transport.exchange_command(CMD_CHAIN_TOPOLOGY, master_id)
+            if frame.command != 0x8003:
+                return []  # firmware without chaining
+            node = decode_chain_topology(frame.payload)
+        except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+            _discovery_debug(f"CHAIN {port}: topology of {master_id} unavailable: {type(error).__name__}: {error}")
+            return []
+        master.metadata[META_ROLE] = node.role.value
+        boards: list[Board] = []
+        for downstream in node.downstream:
+            board = self._probe_stm32(transport, str(downstream.address), port)
+            if board is not None and board.identity.board_id != str(downstream.address):
+                board = None  # the master answered itself: its firmware does not forward to chained boards
+            if board is None:
+                _discovery_debug(f"CHAIN {port}: {downstream.address} behind {master_id} did not answer")
+                continue
+            board.metadata[META_ROLE] = RuntimeRole.SLAVE.value
+            board.metadata[META_TRANSPORT] = NodeTransport.I2C.value
+            board.metadata[META_PARENT] = master_id
+            _discovery_debug(f"ACCEPT {port}: chained board {downstream.address} behind {master_id}")
+            boards.append(board)
+        return boards
 
     @staticmethod
     def _read_mode(transport: SerialTransport, board_id: str) -> dict[str, str]:

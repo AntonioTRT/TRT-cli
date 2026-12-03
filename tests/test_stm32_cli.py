@@ -14,6 +14,7 @@ from trt.cli import app
 from trt.commands import build, flash, stm32
 from trt.repositories import board_cache
 from trt.services import board_discovery_service
+from trt.services.board_summary import summary_from_board
 from trt.transport.serial_transport import SerialTransport
 
 runner = CliRunner()
@@ -196,7 +197,7 @@ class _StubDiscovery:
     boards: list[tuple[str, str, str]] = []
     probed: list[list[str] | None] = []
 
-    def discover_serial(self, ports: list[str] | None = None):
+    def discover_serial(self, ports: list[str] | None = None, include_chained: bool = True):
         type(self).probed.append(ports)
         return [
             SimpleNamespace(
@@ -416,7 +417,7 @@ def test_discovery_handshakes_and_persists_stm32_port(
     assert board.transport is not None
     assert board.transport.port == "COM7"
     assert board.transport.baudrate == 115200
-    assert FakeStm32Transport.commands == [1, 3, 4, 6, 2, 7, 0x000B, 0x000A]
+    assert FakeStm32Transport.commands == [1, 3, 4, 6, 2, 7, 0x000B, 0x000A, 0x0021]  # 0x0021: chain table
     assert board.metadata["hwid"] == "" and board.metadata["active_mode"] == ""
     assert FakeStm32Transport.requested_baudrates == [115200]
     assert board_cache.load_serial_connections() == {
@@ -631,3 +632,38 @@ def test_flash_refuses_an_unsupported_chip(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(flash.subprocess, "check_output", lambda *args, **kwargs: "Device ID : 0x413")
     with pytest.raises(typer.Exit):
         flash._detect_board()
+
+
+def test_discovery_lists_a_chained_board_behind_its_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # 201 on COM9 is a chain master with 202 on I2C port 1; 202 is probed through 201 (same port).
+    class ChainTransport(FakeStm32Transport):
+        addressed: list[tuple[int, str]] = []
+
+        @staticmethod
+        def available_ports() -> list[str]:
+            return ["COM9"]
+
+        def exchange_command(self, command: int, board_id: str) -> SerialTransport.Frame:
+            ChainTransport.addressed.append((command, board_id))
+            if board_id == "2":
+                board_id = "201"  # the firmware answers any probe address with its own
+            if command == 0x0021:
+                payload = bytes.fromhex("01 00 00c9 0000 01 00ca 00c9")
+                return self.Frame(board_id=int(board_id), sequence_id=1, command=0x8003, payload=payload)
+            return super().exchange_command(command, board_id)
+
+    ChainTransport.addressed = []
+    monkeypatch.setattr(board_cache, "cache_path", lambda: tmp_path / "boards.json")
+    monkeypatch.setattr(board_discovery_service, "SerialTransport", ChainTransport)
+
+    boards = board_discovery_service.BoardDiscoveryService().discover_serial()
+
+    assert [board.identity.board_id for board in boards] == ["201", "202"]
+    master, chained = (summary_from_board(board) for board in boards)
+    assert (master.role.value, master.transport.value, master.port) == ("MASTER", "UART", "COM9")
+    assert (chained.role.value, chained.transport.value, chained.parent, chained.port) == ("SLAVE", "I2C", "201", "COM9")
+    assert (0x0001, "202") in ChainTransport.addressed  # probed in its own name, through the master's port
+    assert board_cache.load_serial_connections()["202"] == {"port": "COM9", "baudrate": 115200}
+
+    only_serial = board_discovery_service.BoardDiscoveryService().discover_serial(include_chained=False)
+    assert [board.identity.board_id for board in only_serial] == ["201"]

@@ -26,7 +26,7 @@ def find_target(port: str | None = None) -> BoardSummary | None:
     With ``port`` only that port is probed. Without it, every serial port is probed and exactly one
     STM32 board must answer.
     """
-    boards = BoardDiscoveryService().discover_serial([port] if port else None)
+    boards = BoardDiscoveryService().discover_serial([port] if port else None, include_chained=False)
     summaries = [summary_from_board(board) for board in boards]
     if port:
         return summaries[0] if summaries else None

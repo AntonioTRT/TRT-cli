@@ -234,7 +234,7 @@ def test_find_target_picks_the_single_stm32_board(monkeypatch: pytest.MonkeyPatc
     probed: list[list[str] | None] = []
 
     class FakeDiscovery:
-        def discover_serial(self, ports: list[str] | None = None) -> list[str]:
+        def discover_serial(self, ports: list[str] | None = None, include_chained: bool = True) -> list[str]:
             probed.append(ports)
             return [port for port in boards if ports is None or port in ports]
 

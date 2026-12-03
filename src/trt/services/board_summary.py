@@ -20,6 +20,10 @@ META_FAMILY = "family"
 META_BUILD_ID = "build_id"
 META_ACTIVE_MODE = "active_mode"
 META_HWID = "hwid"
+# Chaining: written for boards found behind a master (and for the master itself).
+META_ROLE = "role"            # RuntimeRole value
+META_TRANSPORT = "transport"  # node TransportType value: "UART" (own serial port) or "I2C" (behind parent)
+META_PARENT = "parent"        # address of the master a chained board is reached through
 
 
 @dataclass(frozen=True)
@@ -32,8 +36,8 @@ class BoardSummary:
     active_mode: str | None
     hwid_read: int | None
     port: str | None = None
-    # Place in the system (trt.core.node). Today every discovered board is reached on its own serial
-    # port; chained boards (Phase 2) get transport I2C and the parent master's address.
+    # Place in the system (trt.core.node). A chained board has transport I2C, the parent master's address,
+    # and ``port`` is the master's serial port (commands for it are sent there and forwarded over I2C).
     role: RuntimeRole = RuntimeRole.STANDALONE
     transport: TransportType = TransportType.UART
     parent: str | None = None
@@ -76,4 +80,7 @@ def summary_from_board(board: Board) -> BoardSummary:
         active_mode=meta.get(META_ACTIVE_MODE) or None,
         hwid_read=int(hwid_text) if hwid_text.isdigit() else None,
         port=board.transport.port if board.transport else None,
+        role=RuntimeRole(meta[META_ROLE]) if meta.get(META_ROLE) in RuntimeRole._value2member_map_ else RuntimeRole.STANDALONE,
+        transport=TransportType.I2C if meta.get(META_TRANSPORT) == TransportType.I2C.value else TransportType.UART,
+        parent=meta.get(META_PARENT) or None,
     )

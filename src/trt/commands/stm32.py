@@ -107,7 +107,7 @@ def _discover_target(ports: list[str]) -> tuple[str, list[str]] | None:
     Nothing found (or discovery failed): None, so the caller keeps the pre-discovery behaviour.
     """
     try:
-        boards = BoardDiscoveryService().discover_serial(ports)
+        boards = BoardDiscoveryService().discover_serial(ports, include_chained=False)
     except (OSError, RuntimeError):
         return None
     found = [board for board in boards if board.transport is not None and board.transport.port]
