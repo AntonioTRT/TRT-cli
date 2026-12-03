@@ -234,8 +234,8 @@ def build_stm32_mode(cube_dir: Path, program: str, board: str = DEFAULT_BOARD) -
     if missing:
         console.print(
             f"\n  [red]Missing build tools on PATH:[/red] {', '.join(missing)}. "
-            "Install STM32CubeIDE (its bundled tools are found under C:/ST) "
-            "or put cmake and arm-none-eabi-gcc on PATH.\n"
+            "Install the Arm GNU Toolchain (arm-none-eabi-gcc) and CMake and add them to PATH "
+            "(or install STM32CubeIDE).\n"
         )
         raise typer.Exit(1)
 

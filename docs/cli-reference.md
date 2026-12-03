@@ -276,8 +276,10 @@ These commands use the STM32CubeIDE project in the TRT-core repository
 (`TRT-core/TRT-stm32/am modulation`). It is found when TRT-core is cloned next to TRT-CLI or when the
 command runs inside TRT-core; otherwise pass `--project-dir PATH` (the TRT-stm32 folder or the project).
 
-Tools: `cmake`, `arm-none-eabi-gcc` (and `ninja` if present) for building, `STM32_Programmer_CLI` for
-flashing. When they are not on `PATH`, the CLI uses the copies bundled with STM32CubeIDE in its default
+Requirements: `trt flash stm32` and `trt build stm32` need STM32CubeProgrammer (`STM32_Programmer_CLI`),
+Arm GNU Toolchain (`arm-none-eabi-gcc`) and CMake (`cmake`); `ninja` is used if present. Install them and
+add them to `PATH`. Validated workflow of `trt flash stm32`: build, flash, verify, reset, wait for startup,
+verify mode/HWID state. When they are not on `PATH`, the CLI uses the copies bundled with STM32CubeIDE in its default
 install folder: `C:\ST\STM32CubeIDE_*` (Windows), `/opt/st/stm32cubeide_*` or `~/st/stm32cubeide_*`
 (Linux), `/Applications/STM32CubeIDE.app` (macOS).
 

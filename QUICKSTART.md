@@ -126,7 +126,7 @@ Más ayuda en el propio CLI: `trt` (guía rápida), `trt --help` (todos los coma
 | `Found 0 board(s)` | Comprueba el cable y el puerto COM (*Administrador de dispositivos → Puertos*). Cierra monitores serie y cualquier `trt listen`. |
 | `could not open port` | Otro programa usa el puerto; ciérralo. |
 | `... after 3 attempts (only event frames)` | La placa envía heartbeats pero no responde (los reintentos son automáticos). Reiníciala o actualízala. |
-| `Missing build tools` / `STM32_Programmer_CLI not found` | Instala STM32CubeIDE en `C:\ST`. |
+| `Missing build tools` / `STM32_Programmer_CLI not found` | `trt flash stm32` necesita STM32CubeProgrammer (`STM32_Programmer_CLI`), Arm GNU Toolchain (`arm-none-eabi-gcc`) y CMake en el `PATH` (o STM32CubeIDE en `C:\ST`). |
 | `Could not locate the STM32CubeIDE project` | Clona TRT-core junto a TRT-cli o usa `--project-dir`. |
 | `trt stm32 test` falla con `expected 0x0002` | Usa `trt stm32 test --board-id 201`. |
 

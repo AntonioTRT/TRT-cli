@@ -309,7 +309,8 @@ def flash_stm32_elf(elf: Path, name: str) -> None:
     if programmer is None:
         console.print(
             "\n  [red]STM32_Programmer_CLI not found on PATH.[/red] "
-            f"Flash {elf} with STM32CubeIDE or STM32CubeProgrammer.\n"
+            "Install STM32CubeProgrammer and add it to PATH "
+            f"(or flash {elf} with STM32CubeIDE).\n"
         )
         raise typer.Exit(1)
 

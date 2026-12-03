@@ -36,7 +36,7 @@ NUCLEO-L073RZ. Open limitations are listed under [Status](#status).
 | `typer`, `rich`, `pyserial` | Everything | Installed automatically by `pip install -e .` |
 | A TRT board on USB/serial | Talking to hardware | Any board running TRT-Core (STM32 NUCLEO-L073RZ, Arduino Uno, ESP32) |
 | [TRT-core](https://github.com/AntonioTRT/TRT-core) repository | `trt list-modes`, `trt build`, `trt flash`, `trt board update` | Clone it **next to** TRT-CLI (see below) |
-| STM32CubeIDE (provides `cmake`, `ninja`, `arm-none-eabi-gcc`, `STM32_Programmer_CLI`) | Building and flashing STM32 modes | Found automatically in its default install folder (`C:\ST`, `/opt/st`, `~/st`, `/Applications`), or put the tools on `PATH` |
+| STM32CubeProgrammer (`STM32_Programmer_CLI`), Arm GNU Toolchain (`arm-none-eabi-gcc`) and CMake (`cmake`) | `trt flash stm32` and `trt build stm32` (all three required) | Install them and add them to `PATH`. STM32CubeIDE bundles all three and is also found in its default install folder (`C:\ST`, `/opt/st`, `~/st`, `/Applications`) |
 | ST-LINK probe (on-board on NUCLEO boards) | Flashing STM32 | Same USB cable as the serial port on a NUCLEO |
 | PlatformIO Core | Only `trt flash stm32 --platformio` (legacy project) | `python -m pip install platformio` |
 
@@ -182,7 +182,7 @@ next to TRT-CLI or when you run the command from inside TRT-core; otherwise pass
 ```powershell
 trt list-modes stm32                  # table: mode, HWID, hex, name  (add 0x02 for details)
 trt build stm32 mode_0002_analog      # build only
-trt flash stm32                       # flash the latest build (verify + reset)
+trt flash stm32                       # build, flash, verify, reset, wait for startup, verify mode/HWID
 trt board update 201                  # or let the CLI pick, build, flash and verify the mode
 trt stm32 test --port COM9 --board-id 201
 ```
@@ -212,7 +212,7 @@ address 2) and needs PlatformIO. `trt board update` supports STM32 boards only f
 | `NO HWID` / `update` exits with code 2 | The firmware predates HWID support: do the bootstrap above once. |
 | `NO MODE` | The firmware reports no `mode_<ID>_*` name (older image, Arduino/ESP32 sketch). On STM32, `trt board update` installs the right mode. |
 | `No mode for HWID n` | No mode exists for that daughter-board code (e.g. `0001`, reserved codes, `1111` = fault). Check the wiring / daughter board. |
-| `Missing build tools` / `STM32_Programmer_CLI not found` | Install STM32CubeIDE (default `C:\ST`) or put the tools on `PATH`. |
+| `Missing build tools` / `STM32_Programmer_CLI not found` | Install STM32CubeProgrammer (`STM32_Programmer_CLI`), Arm GNU Toolchain (`arm-none-eabi-gcc`) and CMake, and add them to `PATH` (or install STM32CubeIDE). |
 | `Could not locate the STM32CubeIDE project` | Clone TRT-core next to TRT-CLI, run from inside TRT-core, or pass `--project-dir`. |
 | `trt stm32 test`: `Response board id is 0x00C9; expected 0x0002` | The default address is the legacy `0x0002`; current firmware answers as 201: add `--board-id 201`. |
 | `unrecognized arguments: --cov=...` when running `pytest` | Install the dev extras: `python -m pip install -e ".[dev]"`. |
