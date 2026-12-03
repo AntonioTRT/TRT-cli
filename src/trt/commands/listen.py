@@ -15,7 +15,7 @@ from rich.text import Text
 from trt.commands.console_io import discard_stdout, stdout_closed
 from trt.core.modes import format_hwid
 from trt.services.listen_service import ListenService, describe_frame
-from trt.transport.frame_reader import EVENT_HEARTBEAT, ReceivedFrame
+from trt.transport.frame_reader import EVENT_CHAIN_LINK, EVENT_HEARTBEAT, ReceivedFrame
 
 console = Console()
 _BOARD_TIMEOUT_S = 5.0
@@ -32,33 +32,42 @@ class BoardHeartbeat:
     last_heartbeat_sequence: int | None = None
 
 
-def _heartbeat_table(boards: dict[int, BoardHeartbeat], now: float) -> Table:
+# One row per board *and* port: two boards that both report 201 (e.g. two unchained STM32 boards) must
+# stay two rows, not overwrite each other.
+BoardKey = tuple[int, str]
+
+
+def _heartbeat_table(boards: dict[BoardKey, BoardHeartbeat], now: float) -> Table:
     table = Table(title="TRT heartbeat monitor")
     table.add_column("Board", width=5, min_width=5, max_width=5, no_wrap=True)
     table.add_column("Transport", width=9, min_width=9, max_width=12, no_wrap=True, overflow="ellipsis")
     table.add_column("HWID", width=4, min_width=4, max_width=4, no_wrap=True)
     table.add_column("Message", width=18, min_width=18, max_width=18, no_wrap=True)
-    for board_id, status in sorted(boards.items()):
+    for (board_id, _port), status in sorted(boards.items()):
         color = "bright_red" if now - status.last_heartbeat < _PULSE_BRIGHT_S else "dark_red"
         table.add_row(str(board_id), status.transport, status.hwid, Text(status.message, style=color))
     return table
 
 
-def _remove_stale_boards(boards: dict[int, BoardHeartbeat], now: float) -> None:
-    stale = [board_id for board_id, status in boards.items() if now - status.last_seen >= _BOARD_TIMEOUT_S]
-    for board_id in stale:
-        del boards[board_id]
+def _remove_stale_boards(boards: dict[BoardKey, BoardHeartbeat], now: float) -> None:
+    stale = [key for key, status in boards.items() if now - status.last_seen >= _BOARD_TIMEOUT_S]
+    for key in stale:
+        del boards[key]
 
 
 def _update_board_status(
-    boards: dict[int, BoardHeartbeat], frame: ReceivedFrame, now: float, port: str | None = None
+    boards: dict[BoardKey, BoardHeartbeat], frame: ReceivedFrame, now: float, port: str | None = None
 ) -> None:
-    status = boards.get(frame.board_id)
+    key = (frame.board_id, port or "-")
+    status = boards.get(key)
     if status is None:
         status = BoardHeartbeat()
-        boards[frame.board_id] = status
+        boards[key] = status
     if port:
         status.transport = port
+    if frame.is_event and frame.command == EVENT_CHAIN_LINK:
+        status.last_seen = now  # I2C diagnostics: shown by `trt listen-verbose`, not in the table
+        return
 
     is_heartbeat = frame.is_event and frame.command == EVENT_HEARTBEAT
     if is_heartbeat:
@@ -98,7 +107,7 @@ def run_listen(board_id: str | None = None) -> None:
         console.print("\n  [yellow]No serial ports found.[/yellow]\n")
         raise typer.Exit(1)
 
-    boards: dict[int, BoardHeartbeat] = {}
+    boards: dict[BoardKey, BoardHeartbeat] = {}
     errors: list[tuple[str, Exception]] = []
     lock = threading.Lock()
     stop = threading.Event()
@@ -159,5 +168,63 @@ def run_listen(board_id: str | None = None) -> None:
     for port, error in errors:
         console.print(f"  [dim]{port}: {error}[/dim]")
     if opened_ports and opened_ports[0] == 0:
+        console.print("  [red]Could not open any serial port.[/red]\n")
+        raise typer.Exit(1)
+
+
+def _parse_board_filter(board_id: str | None) -> int | None:
+    if board_id is None:
+        return None
+    try:
+        return int(board_id, 0)
+    except ValueError:
+        console.print(f"\n  [red]Listening needs a numeric board address, got {board_id!r}.[/red]\n")
+        raise typer.Exit(1) from None
+
+
+def format_verbose_line(elapsed_s: float, port: str, frame: ReceivedFrame) -> str:
+    """One plain line per frame: time since start, port, board address, sequence, decoded frame."""
+    return f"{elapsed_s:9.3f}  {port:<6} {frame.board_id:>5}  #{frame.sequence_id:<5} {describe_frame(frame)}"
+
+
+def run_listen_verbose(board_id: str | None = None) -> None:
+    """Print every frame from every board as one line (no table) until Ctrl+C. Includes the I2C
+    chain-link diagnostics (CHAIN_LINK events) the firmware reports for each frame on the link."""
+    wanted = _parse_board_filter(board_id)
+    service = ListenService()
+    if not service.ports:
+        console.print("\n  [yellow]No serial ports found.[/yellow]\n")
+        raise typer.Exit(1)
+
+    lock = threading.Lock()
+    stop = threading.Event()
+    start = time.monotonic()
+
+    def emit(line: str) -> None:
+        with lock:
+            typer.echo(line)
+
+    def on_frame(port: str, frame: ReceivedFrame) -> None:
+        emit(format_verbose_line(time.monotonic() - start, port, frame))
+
+    def on_error(port: str, error: Exception) -> None:
+        emit(f"{time.monotonic() - start:9.3f}  {port:<6}  ERROR  {error}")
+
+    target = f"board {wanted}" if wanted is not None else "all boards"
+    typer.echo(f"Listening to {target} on {', '.join(service.ports)} (Ctrl+C to stop)")
+    typer.echo(f"{'time [s]':>9}  {'port':<6} {'board':>5}  {'seq':<6} frame")
+    try:
+        opened = service.listen(on_frame, stop, board_id=wanted, on_error=on_error)
+    except KeyboardInterrupt:
+        stop.set()
+        typer.echo("Stopped.")
+        return
+    except OSError:
+        if not stdout_closed():
+            raise
+        stop.set()
+        discard_stdout()
+        raise typer.Exit(0) from None
+    if opened == 0:
         console.print("  [red]Could not open any serial port.[/red]\n")
         raise typer.Exit(1)

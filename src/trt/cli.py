@@ -29,7 +29,7 @@ from trt.commands.flash import app as flash_app
 from trt.commands.help import show_help
 from trt.commands.lcd import app as lcd_app
 from trt.commands.led import app as led_app
-from trt.commands.listen import run_listen
+from trt.commands.listen import run_listen, run_listen_verbose
 from trt.commands.modes import app as modes_app
 from trt.commands.protocol import app as protocol_app
 from trt.commands.quickstart import WORKFLOW, show_quickstart
@@ -62,7 +62,7 @@ _EPILOG = (
 
 # `trt --help` lists panels in the order their commands appear; keep the workflow order.
 _COMMAND_ORDER = (
-    "discover", "boards", "board", "listen",
+    "discover", "boards", "board", "listen", "listen-verbose",
     "list-modes", "build", "flash", "stm32",
     "help", "version", "update",
 )
@@ -77,6 +77,7 @@ EXAMPLES = {
     "boards": "trt boards",
     "board": "trt board info <address>",
     "listen": "trt listen",
+    "listen-verbose": "trt listen-verbose",
     "list-modes": "trt list-modes arduino",
     "build": "trt build arduino mode_0000_base",
     "flash": "trt flash arduino uno",
@@ -155,6 +156,16 @@ def boards() -> None:
 def listen() -> None:
     """Passively print asynchronous messages from every TRT board. Ctrl+C to stop."""
     run_listen()
+
+
+@app.command(
+    "listen-verbose",
+    rich_help_panel=MONITORING,
+    help=_described("listen-verbose", "Print every frame from all boards as plain lines, incl. I2C chain traffic"),
+)
+def listen_verbose() -> None:
+    """Print every frame (heartbeats, events, I2C chain-link reports) as one line each. Ctrl+C to stop."""
+    run_listen_verbose()
 
 
 @app.command(rich_help_panel=INFORMATION, help=_described("help", "Full reference: concepts, workflow, heartbeat, all commands"))

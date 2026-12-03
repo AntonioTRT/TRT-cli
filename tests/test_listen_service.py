@@ -76,7 +76,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     assert [column.width for column in table.columns] == [5, 9, 4, 18]
     power_on_table = listen_command._heartbeat_table(
         {
-            201: listen_command.BoardHeartbeat(
+            (201, "COM9"): listen_command.BoardHeartbeat(
                 hwid="0010", message="HEARTBEAT POWER-ON", last_heartbeat=10.0
             )
         },
@@ -102,17 +102,17 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
         )
 
     heartbeat(8, b"\x00\x02")
-    assert boards[201].message == "HEARTBEAT"
-    assert boards[201].hwid == "0010"
+    assert boards[201, "-"].message == "HEARTBEAT"
+    assert boards[201, "-"].hwid == "0010"
 
     heartbeat(9)
-    assert boards[201].message == "HEARTBEAT"
-    assert boards[201].hwid == "0010"
+    assert boards[201, "-"].message == "HEARTBEAT"
+    assert boards[201, "-"].hwid == "0010"
 
     heartbeat(1)
-    assert boards[201].message == "HEARTBEAT POWER-ON"
+    assert boards[201, "-"].message == "HEARTBEAT POWER-ON"
     heartbeat(2)
-    assert boards[201].message == "HEARTBEAT"
+    assert boards[201, "-"].message == "HEARTBEAT"
 
     fresh_board = {}
     listen_command._update_board_status(
@@ -126,16 +126,16 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
         ),
         now=10.0,
     )
-    assert fresh_board[202].message == "HEARTBEAT POWER-ON"
+    assert fresh_board[202, "-"].message == "HEARTBEAT POWER-ON"
 
 
 def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
     now = 10.0
     boards = {
-        201: listen_command.BoardHeartbeat(
+        (201, "COM9"): listen_command.BoardHeartbeat(
             hwid="0010", message="HEARTBEAT", last_seen=now, last_heartbeat=now
         ),
-        101: listen_command.BoardHeartbeat(
+        (101, "COM6"): listen_command.BoardHeartbeat(
             hwid="0000", message="HEARTBEAT", last_seen=now - 6, last_heartbeat=now - 6
         ),
     }
@@ -144,14 +144,14 @@ def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
     assert table.columns[3]._cells[1].style == "bright_red"
 
     listen_command._remove_stale_boards(boards, now)
-    assert list(boards) == [201]
+    assert list(boards) == [(201, "COM9")]
 
 
 def test_heartbeat_returns_to_dark_red_after_pulse() -> None:
     status = listen_command.BoardHeartbeat(
         hwid="0010", message="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
     )
-    table = listen_command._heartbeat_table({201: status}, 10.4)
+    table = listen_command._heartbeat_table({(201, "COM9"): status}, 10.4)
     assert table.columns[3]._cells[0].style == "dark_red"
 
 
@@ -167,13 +167,13 @@ def test_hwid_change_while_running_is_shown() -> None:
         )
 
     heartbeat(5, 0)
-    assert boards[201].message == "HEARTBEAT"  # first HWID seen: not a change
+    assert boards[201, "-"].message == "HEARTBEAT"  # first HWID seen: not a change
     heartbeat(6, 2)
-    assert (boards[201].hwid, boards[201].message) == ("0010", "HWID CHANGED")
+    assert (boards[201, "-"].hwid, boards[201, "-"].message) == ("0010", "HWID CHANGED")
     heartbeat(7, 2)
-    assert boards[201].message == "HEARTBEAT"
+    assert boards[201, "-"].message == "HEARTBEAT"
     heartbeat(1, 0)  # a reboot with another HWID reports the reboot
-    assert boards[201].message == "HEARTBEAT POWER-ON"
+    assert boards[201, "-"].message == "HEARTBEAT POWER-ON"
 
 
 def test_listen_and_event_text_use_the_pin_pattern() -> None:
@@ -183,18 +183,77 @@ def test_listen_and_event_text_use_the_pin_pattern() -> None:
     assert describe_frame(frame) == "HEARTBEAT HWID=0010"
     boards = {}
     listen_command._update_board_status(boards, frame, now=1.0)
-    assert boards[201].hwid == "0010"
+    assert boards[201, "-"].hwid == "0010"
     odd = ReceivedFrame(board_id=201, sequence_id=5, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x2a")
     listen_command._update_board_status(boards, odd, now=2.0)
-    assert boards[201].hwid == "0x2A"  # outside the 4 ID pins: hex, never a misleading pattern
+    assert boards[201, "-"].hwid == "0x2A"  # outside the 4 ID pins: hex, never a misleading pattern
 
 
 def test_listen_shows_the_transport_each_board_is_reached_on() -> None:
     boards = {}
     frame = ReceivedFrame(board_id=201, sequence_id=4, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x08")
     listen_command._update_board_status(boards, frame, now=1.0, port="COM9")
-    assert boards[201].transport == "COM9"
+    assert boards[201, "COM9"].transport == "COM9"
     table = listen_command._heartbeat_table(boards, now=1.0)
     assert [column.header for column in table.columns] == ["Board", "Transport", "HWID", "Message"]
     assert table.columns[1]._cells == ["COM9"]
     assert table.columns[2]._cells == ["1000"]
+
+
+def test_two_boards_with_the_same_address_on_two_ports_stay_two_rows() -> None:
+    boards = {}
+    for port in ("COM9", "COM10"):
+        frame = ReceivedFrame(board_id=201, sequence_id=3, command=EVENT_HEARTBEAT, flags=0x02, payload=b"")
+        listen_command._update_board_status(boards, frame, now=1.0, port=port)
+    table = listen_command._heartbeat_table(boards, now=1.0)
+    assert table.columns[0]._cells == ["201", "201"]
+    assert table.columns[1]._cells == ["COM10", "COM9"]
+
+
+def test_chain_link_events_are_decoded_and_kept_out_of_the_table() -> None:
+    from trt.services.listen_service import describe_frame
+    from trt.transport.frame_reader import EVENT_CHAIN_LINK
+
+    def link(payload: bytes) -> ReceivedFrame:
+        return ReceivedFrame(board_id=201, sequence_id=7, command=EVENT_CHAIN_LINK, flags=0x02, payload=payload)
+
+    ping_nack = link(bytes([0, 0, 1, 1, 0xFF, 0xFF, 0x00, 0x01]))
+    assert describe_frame(ping_nack) == (
+        "I2C master port 1 sent PING board broadcast: NO ACK (nothing answers I2C address 0x10)"
+    )
+    ack = link(bytes([0, 1, 0, 1, 0x00, 0xCA, 0x80, 0x01]))
+    assert describe_frame(ack) == "I2C master port 1 received ACK board 202: ok"
+    assign = link(bytes([1, 1, 0, 0, 0xFF, 0xFF, 0x00, 0x20]))
+    assert describe_frame(assign) == "I2C slave received CHAIN_ASSIGN_ID board broadcast: ok"
+    timeout = link(bytes([0, 1, 2, 1, 0, 0, 0, 0]))
+    assert describe_frame(timeout) == "I2C master port 1 received -: NO REPLY (timeout)"
+
+    boards = {}
+    heartbeat = ReceivedFrame(board_id=201, sequence_id=3, command=EVENT_HEARTBEAT, flags=0x02, payload=b"")
+    listen_command._update_board_status(boards, heartbeat, now=1.0, port="COM9")
+    listen_command._update_board_status(boards, ping_nack, now=2.0, port="COM9")
+    assert boards[201, "COM9"].message == "HEARTBEAT"
+    assert boards[201, "COM9"].last_seen == 2.0
+
+
+def test_listen_verbose_prints_one_plain_line_per_frame(monkeypatch) -> None:
+    from trt.transport.frame_reader import EVENT_CHAIN_LINK
+
+    class FakeListenService:
+        ports = ["COM9", "COM10"]
+
+        def listen(self, on_frame, stop, board_id=None, on_error=None) -> int:
+            on_frame("COM9", ReceivedFrame(201, 1, EVENT_HEARTBEAT, 0x02, b""))
+            on_frame("COM9", ReceivedFrame(201, 2, EVENT_CHAIN_LINK, 0x02, bytes([0, 0, 0, 1, 0xFF, 0xFF, 0, 1])))
+            on_frame("COM10", ReceivedFrame(202, 3, EVENT_CHAIN_LINK, 0x02, bytes([1, 0, 0, 0, 0, 0xCA, 0x80, 1])))
+            return 2
+
+    monkeypatch.setattr(listen_command, "ListenService", FakeListenService)
+    result = CliRunner().invoke(app, ["listen-verbose"])
+
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.output.splitlines() if line.strip()]
+    assert lines[0] == "Listening to all boards on COM9, COM10 (Ctrl+C to stop)"
+    assert "COM9" in lines[2] and "201" in lines[2] and lines[2].endswith("HEARTBEAT")
+    assert lines[3].endswith("I2C master port 1 sent PING board broadcast: ok")
+    assert "COM10" in lines[4] and lines[4].endswith("I2C slave sent ACK board 202: ok")

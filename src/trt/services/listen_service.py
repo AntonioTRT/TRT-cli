@@ -7,15 +7,54 @@ from collections.abc import Callable
 from typing import Any
 
 from trt.core.modes import format_hwid
-from trt.transport.frame_reader import EVENT_HEARTBEAT, FrameReader, ReceivedFrame
+from trt.transport.frame_reader import EVENT_CHAIN_LINK, EVENT_HEARTBEAT, FrameReader, ReceivedFrame
 from trt.transport.serial_transport import SerialTransport, serial
 
 BAUDRATE = 115200
 _READ_TIMEOUT_S = 0.2
 
 
+# Names of the frames that cross the chain link (firmware core/protocol/identifiers.h).
+_LINK_FRAME_NAMES = {
+    0x0001: "PING",
+    0x0020: "CHAIN_ASSIGN_ID",
+    0x0021: "CHAIN_TOPOLOGY",
+    0x8001: "ACK",
+    0x8002: "NACK",
+    0x8003: "DATA",
+}
+_LINK_STATUS = {
+    0: "ok",
+    1: "NO ACK (nothing answers I2C address 0x10)",
+    2: "NO REPLY (timeout)",
+    3: "DAMAGED FRAME",
+}
+
+
+def describe_chain_link(payload: bytes) -> str:
+    """Decode a CHAIN_LINK event: one TRT frame the board moved over its I2C link."""
+    if len(payload) < 8:
+        return f"I2C {payload.hex()}"
+    side = "master" if payload[0] == 0 else "slave"
+    direction = "sent" if payload[1] == 0 else "received"
+    status = _LINK_STATUS.get(payload[2], f"status {payload[2]}")
+    port = payload[3]
+    board_id = int.from_bytes(payload[4:6], byteorder="big")
+    command = int.from_bytes(payload[6:8], byteorder="big")
+    if command == 0 and board_id == 0:
+        frame = "-"
+    else:
+        name = _LINK_FRAME_NAMES.get(command, f"0x{command:04X}")
+        target = "broadcast" if board_id == 0xFFFF else str(board_id)
+        frame = f"{name} board {target}"
+    where = f" port {port}" if side == "master" else ""
+    return f"I2C {side}{where} {direction} {frame}: {status}"
+
+
 def describe_frame(frame: ReceivedFrame) -> str:
     """Return a one-line description of a received frame."""
+    if frame.is_event and frame.command == EVENT_CHAIN_LINK:
+        return describe_chain_link(frame.payload)
     if frame.is_event and frame.command == EVENT_HEARTBEAT:
         if len(frame.payload) == 2:
             hwid = int.from_bytes(frame.payload, byteorder="big")
