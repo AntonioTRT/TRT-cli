@@ -14,17 +14,20 @@ from rich.text import Text
 
 from trt.commands.console_io import discard_stdout, stdout_closed
 from trt.core.modes import format_hwid
-from trt.services.listen_service import ListenService, describe_frame
+from trt.core.node import CHAIN_LINK_I2C_ADDRESS, is_chained_address
+from trt.services.listen_service import ListenService, describe_frame, pulse_word
 from trt.transport.frame_reader import EVENT_CHAIN_LINK, EVENT_HEARTBEAT, ReceivedFrame
 
 console = Console()
 _BOARD_TIMEOUT_S = 5.0
 _PULSE_BRIGHT_S = 0.25
+# No (heart)beat for this long (about two missed beats): the message fades from dark red to dark grey.
+_FADE_S = 2.5
 
 
 @dataclass
 class BoardHeartbeat:
-    transport: str = "-"  # serial port the frames arrive on (COM9); chained boards will show I2C
+    transport: str = "-"  # serial port the frames arrive on (COM9); a chained board: its I2C address
     hwid: str = "----"
     message: str = ""
     last_seen: float = 0.0
@@ -37,16 +40,28 @@ class BoardHeartbeat:
 BoardKey = tuple[int, str]
 
 
-def _heartbeat_table(boards: dict[BoardKey, BoardHeartbeat], now: float) -> Table:
-    table = Table(title="TRT heartbeat monitor")
+def _heartbeat_table(
+    boards: dict[BoardKey, BoardHeartbeat], now: float, ports: list[str] | None = None
+) -> Table:
+    caption = None
+    if ports is not None:
+        caption = f"open: {', '.join(sorted(ports))}" if ports else "waiting for a board (no serial port open)"
+    table = Table(title="TRT heartbeat monitor", caption=caption)
     table.add_column("Board", width=5, min_width=5, max_width=5, no_wrap=True)
     table.add_column("Transport", width=9, min_width=9, max_width=12, no_wrap=True, overflow="ellipsis")
     table.add_column("HWID", width=4, min_width=4, max_width=4, no_wrap=True)
     table.add_column("Message", width=18, min_width=18, max_width=18, no_wrap=True)
     for (board_id, _port), status in sorted(boards.items()):
-        color = "bright_red" if now - status.last_heartbeat < _PULSE_BRIGHT_S else "dark_red"
+        color = _pulse_color(now - status.last_heartbeat)
         table.add_row(str(board_id), status.transport, status.hwid, Text(status.message, style=color))
     return table
+
+
+def _pulse_color(silence_s: float) -> str:
+    """Bright red right after a (heart)beat, then dark red; dark grey after about two missed beats."""
+    if silence_s < _PULSE_BRIGHT_S:
+        return "bright_red"
+    return "dark_red" if silence_s < _FADE_S else "grey30"
 
 
 def _remove_stale_boards(boards: dict[BoardKey, BoardHeartbeat], now: float) -> None:
@@ -64,7 +79,10 @@ def _update_board_status(
         status = BoardHeartbeat()
         boards[key] = status
     if port:
-        status.transport = port
+        # A chained board (202) is heard through its master's port, but it is reached over I2C: show its
+        # I2C address. Its BEAT is sent by the master each time it answers over I2C.
+        chained = is_chained_address(frame.board_id)
+        status.transport = f"I2C 0x{CHAIN_LINK_I2C_ADDRESS:02X}" if chained else port
     if frame.is_event and frame.command == EVENT_CHAIN_LINK:
         status.last_seen = now  # I2C diagnostics: shown by `trt listen-verbose`, not in the table
         return
@@ -80,11 +98,11 @@ def _update_board_status(
         # HeartbeatService starts its sequence at 1 on firmware boot.
         is_power_on = frame.sequence_id == 1 and status.last_heartbeat_sequence not in (0, 1)
         if is_power_on:
-            status.message = "HEARTBEAT POWER-ON"
+            status.message = f"{pulse_word(frame.board_id)} POWER-ON"
         elif hwid_changed:
             status.message = "HWID CHANGED"
         else:
-            status.message = "HEARTBEAT"
+            status.message = pulse_word(frame.board_id)
         status.last_heartbeat_sequence = frame.sequence_id
         status.last_heartbeat = now
     else:
@@ -103,11 +121,10 @@ def run_listen(board_id: str | None = None) -> None:
             raise typer.Exit(1) from None
 
     service = ListenService()
-    if not service.ports:
-        console.print("\n  [yellow]No serial ports found.[/yellow]\n")
-        raise typer.Exit(1)
+    following = getattr(service, "follow", False)
 
     boards: dict[BoardKey, BoardHeartbeat] = {}
+    open_ports: list[str] = []
     errors: list[tuple[str, Exception]] = []
     lock = threading.Lock()
     stop = threading.Event()
@@ -124,29 +141,42 @@ def run_listen(board_id: str | None = None) -> None:
         with lock:
             errors.append((port, error))
 
+    def on_port(port: str, is_open: bool) -> None:
+        with lock:
+            if is_open and port not in open_ports:
+                open_ports.append(port)
+            elif not is_open and port in open_ports:
+                open_ports.remove(port)  # unplugged: its rows fade and leave the table on their own
+
     def listen_worker() -> None:
         try:
-            opened_ports.append(service.listen(on_frame, stop, board_id=wanted, on_error=on_error))
+            opened_ports.append(
+                service.listen(on_frame, stop, board_id=wanted, on_error=on_error, on_port=on_port)
+            )
         except (OSError, RuntimeError, ValueError) as error:
             worker_errors.append(error)
         finally:
             worker_done.set()
 
     target = f"board {wanted}" if wanted is not None else "all boards"
-    console.print(f"\n  Listening to {target} on {', '.join(service.ports)}  [dim](Ctrl+C to stop)[/dim]\n")
+    where = "every serial port (boards plugged in later are picked up)" if following else ", ".join(service.ports)
+    console.print(f"\n  Listening to {target} on {where}  [dim](Ctrl+C to stop)[/dim]\n")
+
+    def table() -> Table:
+        return _heartbeat_table(boards, time.monotonic(), open_ports if following else None)
 
     worker = threading.Thread(target=listen_worker, daemon=True)
     worker.start()
     try:
-        with Live(_heartbeat_table(boards, time.monotonic()), console=console, refresh_per_second=10) as live:
+        with Live(table(), console=console, refresh_per_second=10) as live:
             while not worker_done.wait(0.1):
                 with lock:
                     _remove_stale_boards(boards, time.monotonic())
-                    live.update(_heartbeat_table(boards, time.monotonic()), refresh=True)
+                    live.update(table(), refresh=True)
             worker.join()
             with lock:
                 _remove_stale_boards(boards, time.monotonic())
-                live.update(_heartbeat_table(boards, time.monotonic()), refresh=True)
+                live.update(table(), refresh=True)
     except KeyboardInterrupt:
         stop.set()
         worker.join(timeout=1.0)
@@ -167,7 +197,7 @@ def run_listen(board_id: str | None = None) -> None:
         raise RuntimeError(f"Heartbeat listener failed: {worker_errors[0]}") from worker_errors[0]
     for port, error in errors:
         console.print(f"  [dim]{port}: {error}[/dim]")
-    if opened_ports and opened_ports[0] == 0:
+    if not following and opened_ports and opened_ports[0] == 0:
         console.print("  [red]Could not open any serial port.[/red]\n")
         raise typer.Exit(1)
 
@@ -192,9 +222,7 @@ def run_listen_verbose(board_id: str | None = None) -> None:
     chain-link diagnostics (CHAIN_LINK events) the firmware reports for each frame on the link."""
     wanted = _parse_board_filter(board_id)
     service = ListenService()
-    if not service.ports:
-        console.print("\n  [yellow]No serial ports found.[/yellow]\n")
-        raise typer.Exit(1)
+    following = getattr(service, "follow", False)
 
     lock = threading.Lock()
     stop = threading.Event()
@@ -210,11 +238,16 @@ def run_listen_verbose(board_id: str | None = None) -> None:
     def on_error(port: str, error: Exception) -> None:
         emit(f"{time.monotonic() - start:9.3f}  {port:<6}  ERROR  {error}")
 
+    def on_port(port: str, is_open: bool) -> None:
+        state = "opened" if is_open else "closed (disconnected)"
+        emit(f"{time.monotonic() - start:9.3f}  {port:<6}  ---    port {state}")
+
     target = f"board {wanted}" if wanted is not None else "all boards"
-    typer.echo(f"Listening to {target} on {', '.join(service.ports)} (Ctrl+C to stop)")
+    where = "every serial port (boards plugged in later are picked up)" if following else ", ".join(service.ports)
+    typer.echo(f"Listening to {target} on {where} (Ctrl+C to stop)")
     typer.echo(f"{'time [s]':>9}  {'port':<6} {'board':>5}  {'seq':<6} frame")
     try:
-        opened = service.listen(on_frame, stop, board_id=wanted, on_error=on_error)
+        opened = service.listen(on_frame, stop, board_id=wanted, on_error=on_error, on_port=on_port)
     except KeyboardInterrupt:
         stop.set()
         typer.echo("Stopped.")
@@ -225,6 +258,6 @@ def run_listen_verbose(board_id: str | None = None) -> None:
         stop.set()
         discard_stdout()
         raise typer.Exit(0) from None
-    if opened == 0:
+    if not following and opened == 0:
         console.print("  [red]Could not open any serial port.[/red]\n")
         raise typer.Exit(1)

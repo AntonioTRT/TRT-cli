@@ -156,7 +156,7 @@ def test_listen_stops_quietly_when_live_output_closes(monkeypatch: pytest.Monkey
     class FakeListenService:
         ports = ["COM9"]
 
-        def listen(self, on_frame, stop: threading.Event, board_id=None, on_error=None) -> int:
+        def listen(self, on_frame, stop: threading.Event, board_id=None, on_error=None, **_kwargs) -> int:
             frame = ReceivedFrame(board_id=201, sequence_id=1, command=0x9001, flags=0x02, payload=b"")
             for _ in range(3):
                 on_frame("COM9", frame)

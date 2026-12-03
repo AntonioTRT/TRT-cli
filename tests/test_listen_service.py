@@ -11,7 +11,7 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     class FakeListenService:
         ports = ["COM1"]
 
-        def listen(self, on_frame, stop, board_id=None, on_error=None) -> int:
+        def listen(self, on_frame, stop, board_id=None, on_error=None, **_kwargs) -> int:
             on_frame(
                 "COM1",
                 ReceivedFrame(
@@ -118,7 +118,7 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
     listen_command._update_board_status(
         fresh_board,
         ReceivedFrame(
-            board_id=202,
+            board_id=301,
             sequence_id=1,
             command=EVENT_HEARTBEAT,
             flags=0x02,
@@ -126,7 +126,7 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
         ),
         now=10.0,
     )
-    assert fresh_board[202, "-"].message == "HEARTBEAT POWER-ON"
+    assert fresh_board[301, "-"].message == "HEARTBEAT POWER-ON"
 
 
 def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
@@ -242,7 +242,7 @@ def test_listen_verbose_prints_one_plain_line_per_frame(monkeypatch) -> None:
     class FakeListenService:
         ports = ["COM9", "COM10"]
 
-        def listen(self, on_frame, stop, board_id=None, on_error=None) -> int:
+        def listen(self, on_frame, stop, board_id=None, on_error=None, **_kwargs) -> int:
             on_frame("COM9", ReceivedFrame(201, 1, EVENT_HEARTBEAT, 0x02, b""))
             on_frame("COM9", ReceivedFrame(201, 2, EVENT_CHAIN_LINK, 0x02, bytes([0, 0, 0, 1, 0xFF, 0xFF, 0, 1])))
             on_frame("COM10", ReceivedFrame(202, 3, EVENT_CHAIN_LINK, 0x02, bytes([1, 0, 0, 0, 0, 0xCA, 0x80, 1])))
@@ -257,3 +257,31 @@ def test_listen_verbose_prints_one_plain_line_per_frame(monkeypatch) -> None:
     assert "COM9" in lines[2] and "201" in lines[2] and lines[2].endswith("HEARTBEAT")
     assert lines[3].endswith("I2C master port 1 sent PING board broadcast: ok")
     assert "COM10" in lines[4] and lines[4].endswith("I2C slave sent ACK board 202: ok")
+
+
+def test_chained_board_heartbeat_shows_i2c_through_the_masters_port() -> None:
+    boards = {}
+    for board_id in (201, 202):
+        frame = ReceivedFrame(board_id=board_id, sequence_id=4, command=EVENT_HEARTBEAT, flags=0x02, payload=b"\x00\x00")
+        listen_command._update_board_status(boards, frame, now=1.0, port="COM9")
+    table = listen_command._heartbeat_table(boards, now=1.0)
+    assert table.columns[0]._cells == ["201", "202"]
+    assert table.columns[1]._cells == ["COM9", "I2C 0x10"]
+    assert [cell.plain for cell in table.columns[3]._cells] == ["HEARTBEAT", "BEAT"]
+
+
+def test_beat_is_bright_then_dark_red_then_fades_to_grey() -> None:
+    from trt.services.listen_service import describe_frame
+
+    beat = ReceivedFrame(board_id=202, sequence_id=1, command=EVENT_HEARTBEAT, flags=0x02, payload=bytes(2))
+    assert describe_frame(beat) == "BEAT HWID=0000"
+    boards = {}
+    listen_command._update_board_status(boards, beat, now=10.0, port="COM9")
+    assert boards[202, "COM9"].message == "BEAT POWER-ON"  # first beat after (re)assignment
+
+    def color(now: float) -> str:
+        return listen_command._heartbeat_table(boards, now).columns[3]._cells[0].style
+
+    assert color(10.1) == "bright_red"
+    assert color(11.0) == "dark_red"
+    assert color(13.0) == "grey30"  # two beats missed

@@ -32,6 +32,8 @@ class TransportType(str, Enum):
 _ROLE_CODES = {0: RuntimeRole.STANDALONE, 1: RuntimeRole.MASTER, 2: RuntimeRole.SLAVE}
 _TRANSPORT_CODES = {0: TransportType.UART, 1: TransportType.I2C}
 CMD_CHAIN_TOPOLOGY = 0x0021
+# I2C address a chained board listens on, on its master's port (TRT-Core kChainLinkAddress).
+CHAIN_LINK_I2C_ADDRESS = 0x10
 
 
 def is_chained_address(address: int) -> bool:
