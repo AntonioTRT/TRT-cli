@@ -104,8 +104,12 @@ trt board update 201
 trt listen
 ```
 
-Muestra `Board 201: HEARTBEAT` una vez por segundo: el firmware funciona y la conexión placa → PC
-está bien. Ctrl+C para salir (mientras escucha, el puerto está ocupado para otros comandos).
+Muestra una tabla con una fila por placa: `HEARTBEAT` en rojo brillante una vez por segundo significa
+que el firmware funciona y que la conexión placa → PC está bien. Una placa encadenada por I2C detrás de
+la 201 aparece como `202`, Transport `I2C 0x10`, mensaje `BEAT`. Sin placas, la tabla queda vacía y
+espera: al conectar una placa aparece, al desconectarla su fila se apaga y desaparece. Ctrl+C para salir
+(mientras escucha, los puertos están ocupados para otros comandos). `trt listen-verbose` muestra cada
+trama en una línea, incluido el tráfico I2C.
 
 ## Conceptos
 

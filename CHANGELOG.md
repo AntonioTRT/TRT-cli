@@ -2,6 +2,26 @@
 
 All notable changes to TRT-CLI. Dates are YYYY-MM-DD.
 
+## Unreleased
+
+### Added
+
+- Board chaining (STM32 master, TRT-core `docs/chaining.md`): discovery reads each master's chain table
+  and lists its chained board (e.g. 202) with Transport `I2C`; board commands for 202 go to the master's
+  port and are forwarded over I2C.
+- `trt listen`: chained boards appear as `BEAT` with Transport `I2C 0x10`; messages fade from bright red
+  to dark red to dark grey after about two missed beats.
+- `trt listen-verbose`: every frame as one plain line, including the I2C link events (`0x9004`
+  CHAIN_LINK) of chained STM32 boards.
+
+### Changed
+
+- `trt listen` / `trt listen-verbose` keep running without boards and follow serial ports: new ports
+  are opened, unplugged ones closed. They send one PING when a port opens and when its board restarts,
+  so a chain master starts by itself (the reply is hidden).
+- `trt listen` shows one row per board and port: two boards with the same address no longer merge.
+- `trt flash stm32` and `trt stm32 test` ignore chained boards.
+
 ## 1.0.0 - release candidate (2026-11-26)
 
 First public release. Validated end to end on an STM32 NUCLEO-L073RZ with TRT-Core: discovery, board

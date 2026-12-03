@@ -144,7 +144,9 @@ The domain layer remains framework-independent and portable.
   (`board_summary.py`, rendered by `commands/board_view.py`; mode and HWID rules in `core/modes.py`)
 - HWID-driven firmware update (`board_update_service.py`) on top of the STM32 build and flash
   commands (`commands/build.py`, `commands/flash.py`)
-- passive monitoring: `trt listen` and `trt board listen <address>` (heartbeat events)
+- monitoring: `trt listen`, `trt board listen <address>` (heartbeat / BEAT table) and `trt listen-verbose`
+  (every frame, incl. I2C chain-link events)
+- board chaining: discovery of boards chained behind an STM32 master (`core/node.py`, CHAIN_TOPOLOGY)
 - mock transport and the simulated LCD / LED / peripheral commands, kept as test and support
   infrastructure and hidden from the help screens
 
@@ -191,14 +193,20 @@ TRT-Core boards emit a HEARTBEAT event (FLAGS `0x02`, COMMAND `0x9001`) about on
 Handling is passive and sits beside the request/response path:
 
 ```text
-trt listen / trt board listen <address>
-    -> commands/listen.py            (arguments, output: "Board <address>: HEARTBEAT")
-        -> ListenService             (opens serial ports, one reader thread per port, board filter)
+trt listen / trt board listen <address> / trt listen-verbose
+    -> commands/listen.py            (live table, or one line per frame for listen-verbose)
+        -> ListenService             (follows serial ports: opens new ones every second, drops
+                                      unplugged ones; one reader thread per port; board filter)
             -> FrameReader           (resynchronising frame parser)
                 -> serial port
 ```
 
-- `listen` never sends frames. It does not use `ProtocolClient`.
+- `listen` sends one frame only: a PING (SEQ 0xFFFF, reply hidden) when a port opens and when its board
+  restarts, so a chain master starts polling its I2C port. It does not use `ProtocolClient`.
+- Table rows are keyed by (address, port). A chained address (x02..x09) is shown as `BEAT` with Transport
+  `I2C 0x10` (its master sends that heartbeat in its name).
+- CHAIN_LINK events (`0x9004`) are decoded by `listen_service.describe_chain_link` for `listen-verbose`
+  and kept out of the table.
 - `SerialTransport.exchange_command` skips event frames while waiting for a reply, so heartbeats do not corrupt discovery, `board info` or `board capabilities`.
 - Event frames other than heartbeat are printed as `EVENT 0x<id> payload=<hex>`.
 

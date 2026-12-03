@@ -95,10 +95,23 @@ HWID: read from hardware / expected by the installed mode
 With no board: `Found 0 board(s).` Discovery first sends PING + INFO; firmware without PING is found
 by a second probe (BOARD_VERSION, FW_VERSION, CAPABILITIES, BUILD_ID).
 
+**Chained boards.** For every STM32 board found, discovery also reads its chain table (CHAIN_TOPOLOGY
+`0x0021`) and probes each board chained behind it over I2C, through the master's port. Such a board is
+listed with Transport `I2C` and saved as reachable through the master's port, so every board command
+works for it (`trt board info 202`, `trt board hwid 202`, ...): the CLI sends the request to the master
+with address 202, and the master forwards it over I2C. Details: TRT-core `docs/chaining.md`.
+
+```text
+Addr  Transport  Name           Firmware       Mode            HWID         Status
+201   COM9       am-modulation  0.1.0 #000001  mode_0000_base  0000 / 0000  MATCH
+202   I2C        am-modulation  0.1.0 #000001  mode_0000_base  0000 / 0000  MATCH
+```
+
 ### trt boards
 
-Rescans and prints the board table. Columns: `Addr` (address), `Name`, `Firmware` (version
-`#build`), `Mode`, `HWID` (read / expected), `Status`. Every board that needs action gets a line
+Rescans and prints the board table. Columns: `Addr` (address), `Transport` (the board's serial port,
+or `I2C` for a board chained behind a master), `Name`, `Firmware` (version `#build`), `Mode`, `HWID`
+(read / expected), `Status`. Every board that needs action gets a line
 below the table, e.g. `Board 201: update required. Run trt board update 201`.
 
 ---
@@ -247,19 +260,42 @@ trt listen                 # all boards on all serial ports
 trt board listen 201       # one board
 ```
 
-Prints what boards send on their own, without sending anything:
+A live table, one row per board and port, until Ctrl+C:
 
 ```text
-  Listening to all boards on COM9  (Ctrl+C to stop)
-
-Board 201: HEARTBEAT
-Board 201: HEARTBEAT
+              TRT heartbeat monitor
+┌───────┬───────────┬──────┬────────────────────┐
+│ Board │ Transport │ HWID │ Message            │
+├───────┼───────────┼──────┼────────────────────┤
+│ 201   │ COM9      │ 0000 │ HEARTBEAT          │
+│ 202   │ I2C 0x10  │ 0000 │ BEAT               │
+└───────┴───────────┴──────┴────────────────────┘
+                   open: COM9
 ```
 
-Every TRT-Core board sends HEARTBEAT (event `0x9001`, FLAGS `0x02`) about once per second. It confirms
-that the firmware and TRT-Core are running and that the board -> PC link works; use it after flashing
-or rewiring. It does **not** prove that the board receives commands: heartbeats with failing commands
-mean the board is not receiving (reset it, or reflash with `trt board update`).
+- **HEARTBEAT**: every TRT-Core board sends HEARTBEAT (event `0x9001`, FLAGS `0x02`) about once per
+  second on its own serial port. It confirms that the firmware and TRT-Core are running and that the
+  board -> PC link works; use it after flashing or rewiring. It does **not** prove that the board
+  receives commands: heartbeats with failing commands mean the board is not receiving (reset it, or
+  reflash with `trt board update`).
+- **BEAT**: a board chained behind a master over I2C (address x02..x09, e.g. 202). It has no serial port
+  of its own; its master checks it once per second over I2C and sends a heartbeat in its name each time
+  it answers. Transport shows its I2C address (`I2C 0x10`).
+- **Colour**: the message is bright red for a moment on each (heart)beat, then dark red, and dark grey
+  after about two missed beats (2.5 s). A row leaves the table after 5 s without frames.
+- `HEARTBEAT POWER-ON` / `BEAT POWER-ON`: the first one after a board started (or, for BEAT, after the
+  master assigned the address again). `HWID CHANGED`: the board read a different HWID while running.
+- Two boards with the same address on different ports (two unchained STM32 boards are both 201) are two
+  rows.
+
+**Ports come and go.** `trt listen` keeps running with no board (empty table, caption *waiting for a
+board*), opens serial ports that appear (checked every second) and closes ports whose board was
+unplugged; their rows fade and leave the table. A board plugged into another port appears there.
+
+**What it sends.** One PING to each board when its port opens, and again when the board restarts
+(heartbeat sequence 1). A chain master starts checking its I2C port only after the PC talked to it, so
+this makes the BEAT of a chained board appear by itself. The reply is not shown. With **two** boards on
+USB this makes both of them masters (as `trt boards` does): for a chain, keep only the master on USB.
 
 ### trt listen-verbose
 
@@ -267,24 +303,39 @@ mean the board is not receiving (reset it, or reflash with `trt board update`).
 trt listen-verbose         # every frame from every board, one plain line each (Ctrl+C to stop)
 ```
 
-No table: time since start, port, board address, sequence number and the decoded frame. Boards that
-chain over I2C (TRT-Core `kChainLinkEvents`) also report each frame on the I2C link (event `0x9004`):
+No table: time since start, port, board address, sequence number and the decoded frame, plus a line
+when a port opens or closes. Same port following and wake-up PING as `trt listen`. STM32 boards that
+chain over I2C (TRT-Core `kChainLinkEvents`) also report each frame on the I2C link (event `0x9004`
+CHAIN_LINK):
 
 ```text
  time [s]  port   board  seq    frame
-    0.242  COM9     201  #441   HEARTBEAT HWID=0000
-    0.251  COM9     201  #648   I2C master port 1 sent PING board 202: ok
-    0.261  COM9     201  #649   I2C master port 1 received ACK board 202: ok
+    0.002  COM9    ---    port opened
+    0.011  COM9     201  #1     I2C master port 1 sent PING board broadcast: ok
+    0.021  COM9     201  #2     I2C master port 1 received ACK board 202: ok
+    0.026  COM9     201  #3     I2C master port 1 sent CHAIN_ASSIGN_ID board broadcast: ok
+    0.036  COM9     201  #4     I2C master port 1 received ACK board 202: ok
+    0.284  COM9     201  #5     HEARTBEAT HWID=0000
+    1.102  COM9     201  #25    I2C master port 1 sent HWID board 202: ok
+    1.112  COM9     201  #26    I2C master port 1 received DATA board 202: ok
+    1.117  COM9     202  #3     BEAT HWID=0000
 ```
 
-`NO ACK (nothing answers I2C address 0x10)` means no slave is listening on the master's I2C port.
+| Line | Meaning |
+|---|---|
+| `sent PING board broadcast` + `received ACK board 202` + `CHAIN_ASSIGN_ID` | The master found a board on I2C and gave it address 202. |
+| `sent HWID board 202` + `received DATA board 202` + `BEAT` | Once per second while the chain is up. |
+| `NO ACK (nothing answers I2C address 0x10)` | No board listening on the master's I2C port: wiring, or the other board is a master too (both on USB). |
+| `NO REPLY (timeout)` | The chained board took the request but did not answer within 100 ms. |
+| `received ACK board 201` after `sent ... board 202` | The chained board restarted; the master assigns 202 again. |
+| `port closed (disconnected)` | Board unplugged; listening goes on. |
 
 Every board command handles heartbeats on the same line automatically: event frames and late replies
 to earlier requests are skipped, and a request lost to a heartbeat collision is sent again (up to two
 more times). `No TRT response received ... after 3 attempts (only event frames)` therefore means the
 board is alive but not answering. Other events print as
 `EVENT 0x<id> payload=<hex>`. Stop with Ctrl+C before running other commands: a serial port can be open
-in one program only.
+in one program only (`trt listen` holds every port it found).
 
 ---
 

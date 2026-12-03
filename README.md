@@ -82,6 +82,7 @@ trt boards                 # the same table, from a fresh scan
 trt board info 201         # one board in detail (201 = the address shown by trt boards)
 trt board update 201       # only if the status is MISMATCH: install the matching mode
 trt listen                 # heartbeat from every board, Ctrl+C to stop
+trt listen-verbose         # every frame as a plain line, incl. I2C chain traffic
 ```
 
 `trt boards` on an STM32 carrier with an analog daughter board:
@@ -157,8 +158,9 @@ firmware cannot read the HWID: see the bootstrap below).
 | | `trt board mode <address>` | Mode installed in the firmware |
 | | `trt board update <address> [--check]` | Install the mode that matches the HWID and verify it; `--check` only reports (exit 0 = MATCH, 1 = not MATCH) |
 | | `trt board <query> <address>` | One value: `name`, `type`, `revision`, `version`, `build-id`, `runtime`, `uptime`, `id`, `transport`, `capabilities` |
-| Monitoring | `trt listen` | Heartbeat and events from all boards (Ctrl+C) |
+| Monitoring | `trt listen` | Heartbeat and events from all boards (Ctrl+C); follows ports as boards are plugged in and out |
 | | `trt board listen <address>` | The same for one board |
+| | `trt listen-verbose` | Every frame as one plain line, incl. the I2C traffic of chained boards |
 | Development | `trt list-modes stm32` | Modes in the TRT-core STM32 project |
 | | `trt build stm32 <mode>` | Build one mode (no flashing) |
 | | `trt flash stm32 [mode]` | Flash the latest (or the named) build over ST-LINK |

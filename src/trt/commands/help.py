@@ -156,9 +156,12 @@ def show_help() -> None:
             ("trt listen-verbose", "every frame as one plain line, incl. I2C chain traffic"),
         ]
     )
-    _text("Output: [bold]Board 201: HEARTBEAT[/bold], once per second.")
-    _text("Use it after flashing or rewiring: no line for a few seconds means the")
-    _text("board is not running or not connected.")
+    _text("Output: a table, one row per board; [bold]HEARTBEAT[/bold] flashes red once per second.")
+    _text("Use it after flashing or rewiring: a row that turns grey and disappears")
+    _text("means the board stopped or was unplugged. It keeps running without boards")
+    _text("and picks up boards plugged in later.")
+    _text("A board chained over I2C behind a master (e.g. 202) shows [bold]BEAT[/bold], Transport")
+    _text("[bold]I2C 0x10[/bold]: the master checks it once per second and reports each answer.")
     _text("Heartbeats only prove the board -> PC direction. If they arrive but commands")
     _text("time out, the board is not receiving: reset it or run [cyan]trt board update[/cyan].")
     _text("Stop listening (Ctrl+C) before other commands: a serial port can be open")
