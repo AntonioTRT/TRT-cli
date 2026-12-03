@@ -14,6 +14,7 @@ MAX_FRAME_SIZE = 256
 FLAG_EVENT = 0x02
 EVENT_HEARTBEAT = 0x9001
 EVENT_CHAIN_LINK = 0x9004  # chaining diagnostics: one frame on the I2C link (see listen_service)
+EVENT_MODE_VALUE = 0x9005  # a value the running mode publishes, raw (e.g. A0), about once per second
 
 
 @dataclass(frozen=True)

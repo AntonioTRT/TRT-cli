@@ -10,6 +10,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+from typer.core import TyperGroup
 
 from trt.core.models import Board
 from trt.core.modes import describe_hwid
@@ -24,9 +25,23 @@ if TYPE_CHECKING:
 console = Console()
 
 
+class _BoardGroup(TyperGroup):
+    """`trt board` also accepts the address first: `trt board 101 read A0` = `trt board read 101 A0`,
+    `trt board 101 mode` = `trt board mode 101`. Only for commands that take the address as their first
+    argument (not for command groups such as `adc`)."""
+
+    def parse_args(self, ctx, args):  # type: ignore[no-untyped-def]  # same style as cli._WorkflowOrderGroup
+        if len(args) >= 2 and _is_board_address(args[0]):
+            command = self.commands.get(args[1])
+            if command is not None and not hasattr(command, "commands"):  # a command, not a group
+                args = [args[1], args[0], *args[2:]]
+        return super().parse_args(ctx, args)
+
+
 board_app = typer.Typer(
+    cls=_BoardGroup,
     help=(
-        "Inspect and update one board.  Usage: trt board <command> ADDRESS\n\n"
+        "Inspect and update one board.  Usage: trt board <command> ADDRESS  (or trt board ADDRESS <command>)\n\n"
         "ADDRESS is the board address shown by trt boards (e.g. 201). "
         "Start with: trt board info ADDRESS"
     ),
@@ -332,6 +347,40 @@ def _print_update_plan(plan: UpdatePlan) -> None:
     table.add_row("Required mode", plan.required or "[red]none for this HWID[/red]")
     console.print(table)
     console.print()
+
+
+@board_app.command(
+    "read", rich_help_panel=QUERY_PANEL,
+    help="Latest reading of an analog input published by the board's mode.  Example: trt board read 101 A0",
+)
+def board_read(
+    board_id: str = typer.Argument(..., metavar="ADDRESS", help="Board address shown by trt boards, e.g. 101"),
+    input_name: str = typer.Argument(..., metavar="INPUT", help="Analog input: A0..A7"),
+    port: str | None = typer.Option(None, "--port", "-p", help="Serial port, e.g. COM5"),
+) -> None:
+    from trt.services.board_query_service import (
+        BoardQueryService,
+        QueryRejectedError,
+        QueryUnsupportedError,
+    )
+
+    console.print()
+    try:
+        reading = BoardQueryService().read_analog(board_id, input_name, port=port)
+    except QueryUnsupportedError as error:
+        console.print(f"  [yellow]{board_id}[/yellow]  read {input_name}: [yellow]unsupported[/yellow] - {error}\n")
+        raise typer.Exit(2) from error
+    except QueryRejectedError as error:
+        console.print(f"  [yellow]{board_id}[/yellow]  read {input_name}: [yellow]not available[/yellow] - {error}\n")
+        raise typer.Exit(2) from error
+    except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+        console.print(f"  [red]Real TRT transaction failed:[/red] {error}\n")
+        raise typer.Exit(1) from error
+    console.print(
+        f"  [cyan]{reading.board_id}[/cyan]  {reading.input_name}: [bold]{reading.value}[/bold]  "
+        "[dim](raw reading from the board's mode)[/dim]\n",
+        highlight=False,
+    )
 
 
 @board_app.command("modules", hidden=True, help="List loaded modules on the board")

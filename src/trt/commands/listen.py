@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import typer
 from rich.console import Console
@@ -15,21 +15,32 @@ from rich.text import Text
 from trt.commands.console_io import discard_stdout, stdout_closed
 from trt.core.modes import format_hwid
 from trt.core.node import CHAIN_LINK_I2C_ADDRESS, is_chained_address
-from trt.services.listen_service import ListenService, describe_frame, pulse_word
-from trt.transport.frame_reader import EVENT_CHAIN_LINK, EVENT_HEARTBEAT, ReceivedFrame
+from trt.services.listen_service import ListenService, decode_mode_value, describe_frame, pulse_word
+from trt.transport.frame_reader import (
+    EVENT_CHAIN_LINK,
+    EVENT_HEARTBEAT,
+    EVENT_MODE_VALUE,
+    ReceivedFrame,
+)
 
 console = Console()
 _BOARD_TIMEOUT_S = 5.0
 _PULSE_BRIGHT_S = 0.25
 # No (heart)beat for this long (about two missed beats): the message fades from dark red to dark grey.
 _FADE_S = 2.5
+# How long a system message (POWER-ON, HWID CHANGED, ...) stays in its column.
+_SYSTEM_HOLD_S = 10.0
 
 
 @dataclass
 class BoardHeartbeat:
     transport: str = "-"  # serial port the frames arrive on (COM9); a chained board: its I2C address
     hwid: str = "----"
-    message: str = ""
+    beat: str = ""  # HEARTBEAT (the board itself) or BEAT (a chained board, reported by its master)
+    system: str = ""  # latest system message: POWER-ON, HWID CHANGED, other events
+    system_at: float = 0.0
+    mode_values: dict[str, int] = field(default_factory=dict)  # raw values the mode sends: {"A0": 2048}
+    mode_at: float = 0.0
     last_seen: float = 0.0
     last_heartbeat: float = 0.0
     last_heartbeat_sequence: int | None = None
@@ -50,18 +61,45 @@ def _heartbeat_table(
     table.add_column("Board", width=5, min_width=5, max_width=5, no_wrap=True)
     table.add_column("Transport", width=9, min_width=9, max_width=12, no_wrap=True, overflow="ellipsis")
     table.add_column("HWID", width=4, min_width=4, max_width=4, no_wrap=True)
-    table.add_column("Message", width=18, min_width=18, max_width=18, no_wrap=True)
+    table.add_column("Message", width=40, min_width=18, max_width=48, no_wrap=True, overflow="ellipsis")
     for (board_id, _port), status in sorted(boards.items()):
-        color = _pulse_color(now - status.last_heartbeat)
-        table.add_row(str(board_id), status.transport, status.hwid, Text(status.message, style=color))
+        table.add_row(str(board_id), status.transport, status.hwid, _message(status, now))
     return table
 
 
+def _message(status: BoardHeartbeat, now: float) -> Text:
+    """One Message cell: beat (HEARTBEAT / BEAT), system message (POWER-ON, HWID CHANGED, ...) and the raw
+    values the mode sends (A0=3411), separated by two spaces. Every part follows the same life: bright when
+    it arrives, its colour while it keeps coming, dark grey once it stops (2.5 s), then it disappears."""
+    mode = " ".join(f"{name}={value}" for name, value in sorted(status.mode_values.items()))
+    parts = (
+        (status.beat, now - status.last_heartbeat, "bright_red", "dark_red", _BOARD_TIMEOUT_S),
+        (status.system, now - status.system_at, "bright_yellow", "yellow", _SYSTEM_HOLD_S),
+        (mode, now - status.mode_at, "bright_cyan", "cyan", _BOARD_TIMEOUT_S),
+    )
+    message = Text()
+    for text, age, bright, normal, gone_after in parts:
+        style = _part_style(age, bright, normal, gone_after)
+        if text and style is not None:
+            if message.plain:
+                message.append("  ")
+            message.append(text, style=style)
+    return message
+
+
+def _part_style(age: float, bright: str, normal: str, gone_after: float) -> str | None:
+    """Colour of one Message part ``age`` seconds after it last arrived; None once it has disappeared."""
+    if age >= gone_after:
+        return None
+    if age < _PULSE_BRIGHT_S:
+        return bright
+    return normal if age < _FADE_S else "grey30"
+
+
 def _pulse_color(silence_s: float) -> str:
-    """Bright red right after a (heart)beat, then dark red; dark grey after about two missed beats."""
-    if silence_s < _PULSE_BRIGHT_S:
-        return "bright_red"
-    return "dark_red" if silence_s < _FADE_S else "grey30"
+    """Colour of the beat: bright red right after a (heart)beat, then dark red; dark grey after about two
+    missed beats."""
+    return _part_style(silence_s, "bright_red", "dark_red", float("inf")) or "grey30"
 
 
 def _remove_stale_boards(boards: dict[BoardKey, BoardHeartbeat], now: float) -> None:
@@ -86,6 +124,13 @@ def _update_board_status(
     if frame.is_event and frame.command == EVENT_CHAIN_LINK:
         status.last_seen = now  # I2C diagnostics: shown by `trt listen-verbose`, not in the table
         return
+    if frame.is_event and frame.command == EVENT_MODE_VALUE:
+        value = decode_mode_value(frame.payload)
+        if value is not None:
+            status.mode_values[value[0]] = value[1]  # raw, as the board sent it
+            status.mode_at = now
+        status.last_seen = now
+        return
 
     is_heartbeat = frame.is_event and frame.command == EVENT_HEARTBEAT
     if is_heartbeat:
@@ -98,16 +143,20 @@ def _update_board_status(
         # HeartbeatService starts its sequence at 1 on firmware boot.
         is_power_on = frame.sequence_id == 1 and status.last_heartbeat_sequence not in (0, 1)
         if is_power_on:
-            status.message = f"{pulse_word(frame.board_id)} POWER-ON"
+            _system(status, "POWER-ON", now)
         elif hwid_changed:
-            status.message = "HWID CHANGED"
-        else:
-            status.message = pulse_word(frame.board_id)
+            _system(status, "HWID CHANGED", now)
+        status.beat = pulse_word(frame.board_id)
         status.last_heartbeat_sequence = frame.sequence_id
         status.last_heartbeat = now
     else:
-        status.message = describe_frame(frame)
+        _system(status, describe_frame(frame), now)
     status.last_seen = now
+
+
+def _system(status: BoardHeartbeat, message: str, now: float) -> None:
+    status.system = message
+    status.system_at = now
 
 
 def run_listen(board_id: str | None = None) -> None:

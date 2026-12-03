@@ -13,6 +13,9 @@ All notable changes to TRT-CLI. Dates are YYYY-MM-DD.
   to dark red to dark grey after about two missed beats.
 - `trt listen-verbose`: every frame as one plain line, including the I2C link events (`0x9004`
   CHAIN_LINK) of chained STM32 boards.
+- `trt board read <address> A0`: the latest analog reading the board's mode publishes (ANALOG_READ
+  `0x000C`; STM32 mode `mode_0008_analog_read`, HWID `1000`, publishes A0).
+- `trt board` accepts the address first for single commands: `trt board 101 mode`, `trt board 101 read A0`.
 
 ### Changed
 
@@ -20,6 +23,9 @@ All notable changes to TRT-CLI. Dates are YYYY-MM-DD.
   are opened, unplugged ones closed. They send one PING when a port opens and when its board restarts,
   so a chain master starts by itself (the reply is hidden).
 - `trt listen` shows one row per board and port: two boards with the same address no longer merge.
+- `trt listen`: Message holds the beat (HEARTBEAT / BEAT), the system message (POWER-ON, HWID
+  CHANGED, other events) and the raw values the mode sends (event `0x9005` MODE_VALUE), e.g.
+  `HEARTBEAT  POWER-ON  A0=3409`.
 - `trt flash stm32` and `trt stm32 test` ignore chained boards.
 
 ## 1.0.0 - release candidate (2026-11-26)

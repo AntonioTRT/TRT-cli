@@ -222,6 +222,7 @@ Supports STM32 boards only.
 
 ```powershell
 trt board <query> <address> [--port COMx]
+trt board <address> <query>          # same, address first (e.g. trt board 101 mode)
 ```
 
 | Query | Source | Example value |
@@ -240,6 +241,31 @@ trt board <query> <address> [--port COMx]
 
 Output: `  201  version: 0.1.0`. A query the firmware does not support prints `unsupported` and exits
 with 2; other failures exit with 1.
+
+### trt board read
+
+```powershell
+trt board read 101 A0                # or: trt board 101 read A0
+```
+
+The latest reading of an analog input, as published by the mode running on the board (ANALOG_READ
+`0x000C`). Inputs `A0`..`A7`.
+
+```text
+  101  A0: 512  (raw reading from the board's mode)
+```
+
+The value is the raw count the mode measured (STM32: 12-bit ADC, 0..4095 for 0..3.3 V; Arduino Uno:
+10-bit, 0..1023; no conversion to volts, the reference voltage is not reported). `unsupported` (exit 2):
+the installed mode publishes no analog input (e.g. Base Mode). `not available` (exit 2): the mode does
+not publish that input. A name other than `A0`..`A7` is refused before anything is sent (exit 1).
+STM32 mode `mode_0008_analog_read` (daughter-board HWID `1000`) publishes A0 (PA0):
+
+```powershell
+trt board update 201                 # HWID 1000 -> installs mode_0008_analog_read
+trt board 201 mode                   # mode_0008_analog_read
+trt board 201 read A0                # 201  A0: 2048
+```
 
 ### trt board capabilities
 
@@ -263,15 +289,32 @@ trt board listen 201       # one board
 A live table, one row per board and port, until Ctrl+C:
 
 ```text
-              TRT heartbeat monitor
-┌───────┬───────────┬──────┬────────────────────┐
-│ Board │ Transport │ HWID │ Message            │
-├───────┼───────────┼──────┼────────────────────┤
-│ 201   │ COM9      │ 0000 │ HEARTBEAT          │
-│ 202   │ I2C 0x10  │ 0000 │ BEAT               │
-└───────┴───────────┴──────┴────────────────────┘
-                   open: COM9
+                         TRT heartbeat monitor
+┌───────┬───────────┬──────┬──────────────────────────────────────────┐
+│ Board │ Transport │ HWID │ Message                                  │
+├───────┼───────────┼──────┼──────────────────────────────────────────┤
+│ 201   │ COM9      │ 1000 │ HEARTBEAT  POWER-ON  A0=3409             │
+│ 202   │ I2C 0x10  │ 0000 │ BEAT                                     │
+└───────┴───────────┴──────┴──────────────────────────────────────────┘
+                              open: COM9
 ```
+
+Message holds, in this order:
+
+| Part | Shows |
+|---|---|
+| beat | `HEARTBEAT` (the board itself) or `BEAT` (a chained board, reported by its master). Red. |
+| system | System messages: `POWER-ON`, `HWID CHANGED`, other events. Yellow; disappears after 10 s. |
+| mode | Values the running mode sends (event `0x9005` MODE_VALUE, about once per second), shown **raw**, exactly as sent: `A0=3409` is the ADC count, not volts. Cyan. Today: STM32 `mode_0008_analog_read` sends A0. |
+
+Every part has the same life: **bright** when it arrives, its normal colour while it keeps coming, **dark
+grey** once it stops (2.5 s without an update), then it **disappears** (beat and mode values after 5 s,
+a system message after 10 s).
+
+**The same message by COM port or by I2C.** A chained board (202) has no serial port: its master
+reports its BEAT and, after each beat, reads its A0 over I2C and sends it in 202's name. So 202 shows
+`BEAT  A0=3409` exactly as 201 shows `HEARTBEAT  A0=3409`, and `trt board read 202 A0` answers through
+the master.
 
 - **HEARTBEAT**: every TRT-Core board sends HEARTBEAT (event `0x9001`, FLAGS `0x02`) about once per
   second on its own serial port. It confirms that the firmware and TRT-Core are running and that the
@@ -281,10 +324,10 @@ A live table, one row per board and port, until Ctrl+C:
 - **BEAT**: a board chained behind a master over I2C (address x02..x09, e.g. 202). It has no serial port
   of its own; its master checks it once per second over I2C and sends a heartbeat in its name each time
   it answers. Transport shows its I2C address (`I2C 0x10`).
-- **Colour**: the message is bright red for a moment on each (heart)beat, then dark red, and dark grey
-  after about two missed beats (2.5 s). A row leaves the table after 5 s without frames.
-- `HEARTBEAT POWER-ON` / `BEAT POWER-ON`: the first one after a board started (or, for BEAT, after the
-  master assigned the address again). `HWID CHANGED`: the board read a different HWID while running.
+- **Colour**: see above (bright, normal, dark grey, gone). A row leaves the table after 5 s without
+  frames.
+- `POWER-ON` (System): the first heartbeat after a board started (or, for a BEAT, after the master
+  assigned the address again). `HWID CHANGED`: the board read a different HWID while running.
 - Two boards with the same address on different ports (two unchained STM32 boards are both 201) are two
   rows.
 

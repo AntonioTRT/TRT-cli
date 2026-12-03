@@ -86,10 +86,22 @@ class RealBoardInfoResult:
         )
 
 
+def _port_present(port: str) -> bool:
+    """True when the serial port exists now (or the port list cannot be read: then trust the cache)."""
+    from trt.transport.serial_transport import SerialTransport
+
+    try:
+        return port in SerialTransport.available_ports()
+    except (OSError, RuntimeError, AttributeError):
+        return True
+
+
 def resolve_serial_connection(board_id: str, port: str | None = None) -> tuple[str, str, int]:
     """Resolve a numeric board id to (board id, serial port, baudrate).
 
-    Uses --port when given, else the saved connection, else a serial discovery.
+    Uses --port when given, else the saved connection while its port still exists, else a serial
+    discovery (boards moved to another port, or swapped, are found again instead of failing on a stale
+    COM port).
     """
     try:
         numeric_board_id = int(board_id, 0)
@@ -101,6 +113,8 @@ def resolve_serial_connection(board_id: str, port: str | None = None) -> tuple[s
     baudrate = 115200
     if port is None:
         saved_connection = load_serial_connections().get(resolved_board_id)
+        if saved_connection is not None and not _port_present(saved_connection["port"]):
+            saved_connection = None  # that port is gone (unplugged, boards swapped): look again
         if saved_connection is not None:
             port = saved_connection["port"]
             baudrate = saved_connection["baudrate"]

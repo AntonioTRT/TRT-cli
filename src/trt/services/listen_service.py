@@ -8,7 +8,13 @@ from typing import Any
 
 from trt.core.modes import format_hwid
 from trt.core.node import is_chained_address
-from trt.transport.frame_reader import EVENT_CHAIN_LINK, EVENT_HEARTBEAT, FrameReader, ReceivedFrame
+from trt.transport.frame_reader import (
+    EVENT_CHAIN_LINK,
+    EVENT_HEARTBEAT,
+    EVENT_MODE_VALUE,
+    FrameReader,
+    ReceivedFrame,
+)
 from trt.transport.serial_transport import SerialTransport, serial
 
 BAUDRATE = 115200
@@ -66,8 +72,22 @@ def describe_chain_link(payload: bytes) -> str:
     return f"I2C {side}{where} {direction} {frame}: {status}"
 
 
+MODE_VALUE_ANALOG_INPUT = 0x01  # MODE_VALUE kind: analog input (TRT-core core/services/mode_value_service.h)
+
+
+def decode_mode_value(payload: bytes) -> tuple[str, int] | None:
+    """MODE_VALUE payload -> (name, raw value): kind 0x01, input 0, value 2048 -> ("A0", 2048).
+    None for a kind or length this CLI does not know. The value is shown as sent: never scaled."""
+    if len(payload) != 4 or payload[0] != MODE_VALUE_ANALOG_INPUT:
+        return None
+    return f"A{payload[1]}", int.from_bytes(payload[2:4], byteorder="big")
+
+
 def describe_frame(frame: ReceivedFrame) -> str:
     """Return a one-line description of a received frame."""
+    if frame.is_event and frame.command == EVENT_MODE_VALUE:
+        value = decode_mode_value(frame.payload)
+        return f"MODE {value[0]}={value[1]}" if value else f"MODE payload={frame.payload.hex()}"
     if frame.is_event and frame.command == EVENT_CHAIN_LINK:
         return describe_chain_link(frame.payload)
     if frame.is_event and frame.command == EVENT_HEARTBEAT:

@@ -7,6 +7,11 @@ from trt.commands import listen as listen_command
 from trt.transport.frame_reader import EVENT_HEARTBEAT, ReceivedFrame
 
 
+def _styles(message) -> dict[str, str]:
+    """Message part -> its colour: {'HEARTBEAT': 'dark_red', 'A0=2048': 'cyan'}."""
+    return {message.plain[span.start:span.end]: str(span.style) for span in message.spans}
+
+
 def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
     class FakeListenService:
         ports = ["COM1"]
@@ -73,16 +78,17 @@ def test_listen_shows_one_live_row_per_board(monkeypatch) -> None:
         "HEARTBEAT",
         "HEARTBEAT",
     ]
-    assert [column.width for column in table.columns] == [5, 9, 4, 18]
+    assert [column.width for column in table.columns] == [5, 9, 4, 40]
     power_on_table = listen_command._heartbeat_table(
         {
             (201, "COM9"): listen_command.BoardHeartbeat(
-                hwid="0010", message="HEARTBEAT POWER-ON", last_heartbeat=10.0
+                hwid="0010", beat="HEARTBEAT", system="POWER-ON", system_at=10.0, last_heartbeat=10.0
             )
         },
         10.0,
     )
-    assert [column.width for column in power_on_table.columns] == [5, 9, 4, 18]
+    assert [column.width for column in power_on_table.columns] == [5, 9, 4, 40]
+    assert power_on_table.columns[3]._cells[0].plain == "HEARTBEAT  POWER-ON"
 
 
 def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
@@ -102,17 +108,17 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
         )
 
     heartbeat(8, b"\x00\x02")
-    assert boards[201, "-"].message == "HEARTBEAT"
+    assert (boards[201, "-"].beat, boards[201, "-"].system) == ("HEARTBEAT", "")
     assert boards[201, "-"].hwid == "0010"
 
     heartbeat(9)
-    assert boards[201, "-"].message == "HEARTBEAT"
+    assert (boards[201, "-"].beat, boards[201, "-"].system) == ("HEARTBEAT", "")
     assert boards[201, "-"].hwid == "0010"
 
     heartbeat(1)
-    assert boards[201, "-"].message == "HEARTBEAT POWER-ON"
+    assert (boards[201, "-"].beat, boards[201, "-"].system, boards[201, "-"].system_at) == ("HEARTBEAT", "POWER-ON", 1.0)
     heartbeat(2)
-    assert boards[201, "-"].message == "HEARTBEAT"
+    assert (boards[201, "-"].beat, boards[201, "-"].system_at) == ("HEARTBEAT", 1.0)  # still the same POWER-ON
 
     fresh_board = {}
     listen_command._update_board_status(
@@ -126,22 +132,22 @@ def test_power_on_uses_heartbeat_sequence_reset_and_hwid_is_retained() -> None:
         ),
         now=10.0,
     )
-    assert fresh_board[301, "-"].message == "HEARTBEAT POWER-ON"
+    assert (fresh_board[301, "-"].beat, fresh_board[301, "-"].system) == ("HEARTBEAT", "POWER-ON")
 
 
 def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
     now = 10.0
     boards = {
         (201, "COM9"): listen_command.BoardHeartbeat(
-            hwid="0010", message="HEARTBEAT", last_seen=now, last_heartbeat=now
+            hwid="0010", beat="HEARTBEAT", last_seen=now, last_heartbeat=now
         ),
         (101, "COM6"): listen_command.BoardHeartbeat(
-            hwid="0000", message="HEARTBEAT", last_seen=now - 6, last_heartbeat=now - 6
+            hwid="0000", beat="HEARTBEAT", last_seen=now - 6, last_heartbeat=now - 6
         ),
     }
 
     table = listen_command._heartbeat_table(boards, now)
-    assert table.columns[3]._cells[1].style == "bright_red"
+    assert _styles(table.columns[3]._cells[1]) == {"HEARTBEAT": "bright_red"}
 
     listen_command._remove_stale_boards(boards, now)
     assert list(boards) == [(201, "COM9")]
@@ -149,10 +155,10 @@ def test_heartbeat_table_pulses_red_and_stale_boards_expire() -> None:
 
 def test_heartbeat_returns_to_dark_red_after_pulse() -> None:
     status = listen_command.BoardHeartbeat(
-        hwid="0010", message="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
+        hwid="0010", beat="HEARTBEAT", last_seen=10.4, last_heartbeat=10.0
     )
     table = listen_command._heartbeat_table({(201, "COM9"): status}, 10.4)
-    assert table.columns[3]._cells[0].style == "dark_red"
+    assert _styles(table.columns[3]._cells[0]) == {"HEARTBEAT": "dark_red"}
 
 
 def test_hwid_change_while_running_is_shown() -> None:
@@ -167,13 +173,13 @@ def test_hwid_change_while_running_is_shown() -> None:
         )
 
     heartbeat(5, 0)
-    assert boards[201, "-"].message == "HEARTBEAT"  # first HWID seen: not a change
+    assert boards[201, "-"].system == ""  # first HWID seen: not a change
     heartbeat(6, 2)
-    assert (boards[201, "-"].hwid, boards[201, "-"].message) == ("0010", "HWID CHANGED")
+    assert (boards[201, "-"].hwid, boards[201, "-"].system) == ("0010", "HWID CHANGED")
     heartbeat(7, 2)
-    assert boards[201, "-"].message == "HEARTBEAT"
+    assert boards[201, "-"].beat == "HEARTBEAT"
     heartbeat(1, 0)  # a reboot with another HWID reports the reboot
-    assert boards[201, "-"].message == "HEARTBEAT POWER-ON"
+    assert boards[201, "-"].system == "POWER-ON"
 
 
 def test_listen_and_event_text_use_the_pin_pattern() -> None:
@@ -232,7 +238,7 @@ def test_chain_link_events_are_decoded_and_kept_out_of_the_table() -> None:
     heartbeat = ReceivedFrame(board_id=201, sequence_id=3, command=EVENT_HEARTBEAT, flags=0x02, payload=b"")
     listen_command._update_board_status(boards, heartbeat, now=1.0, port="COM9")
     listen_command._update_board_status(boards, ping_nack, now=2.0, port="COM9")
-    assert boards[201, "COM9"].message == "HEARTBEAT"
+    assert (boards[201, "COM9"].beat, boards[201, "COM9"].system) == ("HEARTBEAT", "")
     assert boards[201, "COM9"].last_seen == 2.0
 
 
@@ -277,11 +283,88 @@ def test_beat_is_bright_then_dark_red_then_fades_to_grey() -> None:
     assert describe_frame(beat) == "BEAT HWID=0000"
     boards = {}
     listen_command._update_board_status(boards, beat, now=10.0, port="COM9")
-    assert boards[202, "COM9"].message == "BEAT POWER-ON"  # first beat after (re)assignment
+    assert (boards[202, "COM9"].beat, boards[202, "COM9"].system) == ("BEAT", "POWER-ON")  # (re)assigned
 
     def color(now: float) -> str:
-        return listen_command._heartbeat_table(boards, now).columns[3]._cells[0].style
+        return _styles(listen_command._heartbeat_table(boards, now).columns[3]._cells[0])["BEAT"]
 
     assert color(10.1) == "bright_red"
     assert color(11.0) == "dark_red"
     assert color(13.0) == "grey30"  # two beats missed
+
+
+def test_mode_values_have_their_own_column_raw_and_fade() -> None:
+    from trt.services.listen_service import describe_frame
+    from trt.transport.frame_reader import EVENT_MODE_VALUE
+
+    a0 = ReceivedFrame(board_id=201, sequence_id=9, command=EVENT_MODE_VALUE, flags=0x02, payload=bytes([1, 0, 0x08, 0x00]))
+    assert describe_frame(a0) == "MODE A0=2048"
+    boards = {}
+    heartbeat = ReceivedFrame(board_id=201, sequence_id=5, command=EVENT_HEARTBEAT, flags=0x02, payload=bytes([0, 8]))
+    listen_command._update_board_status(boards, heartbeat, now=1.0, port="COM9")
+    listen_command._update_board_status(boards, a0, now=1.1, port="COM9")
+    status = boards[201, "COM9"]
+    assert (status.beat, status.system, status.mode_values) == ("HEARTBEAT", "", {"A0": 2048})
+
+    table = listen_command._heartbeat_table(boards, now=1.2)
+    row = [column._cells[0] for column in table.columns]
+    assert [row[0], row[1], row[2]] == ["201", "COM9", "1000"]
+    assert row[3].plain == "HEARTBEAT  A0=2048"  # one Message: beat, then the mode's raw value
+
+    def mode_style(now: float) -> str | None:
+        return _styles(listen_command._heartbeat_table(boards, now=now).columns[3]._cells[0]).get("A0=2048")
+
+    assert mode_style(1.2) == "bright_cyan"  # just arrived
+    assert mode_style(2.0) == "cyan"
+    assert mode_style(5.0) == "grey30"  # no new value for 2.5 s
+    assert mode_style(6.2) is None  # gone after 5 s
+
+    # Unknown kinds are not guessed at: listen-verbose shows the raw payload, the table ignores them.
+    odd = ReceivedFrame(board_id=201, sequence_id=10, command=EVENT_MODE_VALUE, flags=0x02, payload=bytes([7, 0, 0, 1]))
+    assert describe_frame(odd) == "MODE payload=07000001"
+    listen_command._update_board_status(boards, odd, now=1.3, port="COM9")
+    assert status.mode_values == {"A0": 2048}
+
+
+def test_system_message_clears_after_its_hold_time() -> None:
+    boards = {}
+    first = ReceivedFrame(board_id=201, sequence_id=1, command=EVENT_HEARTBEAT, flags=0x02, payload=b"")
+    listen_command._update_board_status(boards, first, now=0.0, port="COM9")
+    assert listen_command._heartbeat_table(boards, now=1.0).columns[3]._cells[0].plain == "HEARTBEAT  POWER-ON"
+    assert listen_command._heartbeat_table(boards, now=6.0).columns[3]._cells[0].plain == "POWER-ON"  # beat gone
+    assert listen_command._heartbeat_table(boards, now=11.0).columns[3]._cells[0].plain == ""
+
+
+def test_message_holds_beat_system_and_mode_together() -> None:
+    from trt.transport.frame_reader import EVENT_MODE_VALUE
+
+    boards = {}
+    listen_command._update_board_status(boards, ReceivedFrame(201, 1, EVENT_HEARTBEAT, 0x02, bytes([0, 8])), 0.0, "COM9")
+    listen_command._update_board_status(
+        boards, ReceivedFrame(201, 1, EVENT_MODE_VALUE, 0x02, bytes([1, 0, 0x0D, 0x53])), 0.1, "COM9"
+    )
+    message = listen_command._heartbeat_table(boards, now=0.2).columns[3]._cells[0]
+    assert message.plain == "HEARTBEAT  POWER-ON  A0=3411"
+    assert _styles(message) == {"HEARTBEAT": "bright_red", "POWER-ON": "bright_yellow", "A0=3411": "bright_cyan"}
+
+    later = listen_command._heartbeat_table(boards, now=1.5).columns[3]._cells[0]
+    assert _styles(later) == {"HEARTBEAT": "dark_red", "POWER-ON": "yellow", "A0=3411": "cyan"}
+    faded = listen_command._heartbeat_table(boards, now=4.0).columns[3]._cells[0]
+    assert _styles(faded) == {"HEARTBEAT": "grey30", "POWER-ON": "grey30", "A0=3411": "grey30"}
+    gone = listen_command._heartbeat_table(boards, now=6.0).columns[3]._cells[0]
+    assert gone.plain == "POWER-ON"  # beat and value gone after 5 s; the system message stays 10 s
+    assert listen_command._heartbeat_table(boards, now=10.5).columns[3]._cells[0].plain == ""
+
+
+def test_a_chained_board_shows_the_same_message_as_a_board_on_its_own_port() -> None:
+    from trt.transport.frame_reader import EVENT_MODE_VALUE
+
+    boards = {}
+    for board_id, port in ((201, "COM9"), (202, "COM9")):  # 202: BEAT and A0 sent by its master 201
+        listen_command._update_board_status(boards, ReceivedFrame(board_id, 5, EVENT_HEARTBEAT, 0x02, bytes([0, 8])), 0.0, port)
+        listen_command._update_board_status(
+            boards, ReceivedFrame(board_id, 5, EVENT_MODE_VALUE, 0x02, bytes([1, 0, 0x0D, 0x53])), 0.0, port
+        )
+    table = listen_command._heartbeat_table(boards, now=1.0)
+    assert table.columns[1]._cells == ["COM9", "I2C 0x10"]
+    assert [cell.plain for cell in table.columns[3]._cells] == ["HEARTBEAT  A0=3411", "BEAT  A0=3411"]

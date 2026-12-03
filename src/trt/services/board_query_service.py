@@ -17,6 +17,11 @@ CMD_UPTIME = 0x0008
 CMD_RUNTIME = 0x0009
 CMD_ACTIVE_MODE = 0x000A
 CMD_HWID = 0x000B
+CMD_ANALOG_READ = 0x000C  # request: 1 byte input number (0 = A0); DATA: 2 bytes big-endian raw reading
+
+# NACK payload: 2-byte error identifier (TRT-core core/protocol/identifiers.h, ErrorId).
+ERROR_UNSUPPORTED_COMMAND = 0x0002
+ERROR_INVALID_ARGUMENT = 0x0003
 
 RESP_NACK = 0x8002
 RESP_DATA = 0x8003
@@ -26,6 +31,25 @@ RUNTIME_STATES = {0x01: "RUNNING"}
 
 class QueryUnsupportedError(RuntimeError):
     """The board's firmware does not provide this information."""
+
+
+class QueryRejectedError(ValueError):
+    """The board understood the request but refused its argument (NACK invalid argument)."""
+
+
+@dataclass(frozen=True)
+class AnalogReading:
+    board_id: str
+    input_name: str  # as the user wrote it, normalised: "A0"
+    value: int  # raw reading published by the board's mode (Arduino Uno: 0..1023)
+
+
+def parse_analog_input(text: str) -> int:
+    """Analog input name -> input number: A0 -> 0, a5 -> 5. Raises ValueError for anything else."""
+    value = text.strip().upper()
+    if len(value) >= 2 and value[0] == "A" and value[1:].isdigit() and int(value[1:]) <= 7:
+        return int(value[1:])
+    raise ValueError(f"'{text}' is not an analog input: use A0..A7")
 
 
 @dataclass(frozen=True)
@@ -120,6 +144,29 @@ class BoardQueryService:
             return QueryResult(str(frame.board_id), item, decode(frame.payload))
         finally:
             transport.close()
+
+    def read_analog(self, board_id: str, input_name: str, port: str | None = None) -> AnalogReading:
+        """ANALOG_READ (0x000C): the latest raw value the board's mode published for one analog input."""
+        number = parse_analog_input(input_name)
+        name = f"A{number}"
+        resolved_id, port, baudrate = resolve_serial_connection(board_id, port)
+        transport = SerialTransport(port=port, baudrate=baudrate)
+        try:
+            frame = transport.exchange_command(CMD_ANALOG_READ, resolved_id, payload=bytes([number]))
+        finally:
+            transport.close()
+        if frame.command == RESP_NACK:
+            error = int.from_bytes(frame.payload[:2], "big") if len(frame.payload) >= 2 else None
+            if error == ERROR_INVALID_ARGUMENT:
+                raise QueryRejectedError(f"{name} is not published by the mode installed on board {frame.board_id}")
+            raise QueryUnsupportedError(
+                f"the mode installed on board {frame.board_id} does not publish analog readings"
+            )
+        if frame.command != RESP_DATA:
+            raise ValueError(f"Unexpected response 0x{frame.command:04X} to the {name} read")
+        if len(frame.payload) != 2:
+            raise ValueError(f"ANALOG_READ response must be 2 bytes, got {len(frame.payload)}")
+        return AnalogReading(str(frame.board_id), name, int.from_bytes(frame.payload, "big"))
 
     @staticmethod
     def _require_data(frame: SerialTransport.Frame, item: str) -> None:
