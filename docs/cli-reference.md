@@ -339,7 +339,7 @@ in one program only (`trt listen` holds every port it found).
 
 ---
 
-## Development (STM32)
+## Development (STM32 and Arduino)
 
 These commands use the STM32CubeIDE project in the TRT-core repository
 (`TRT-core/TRT-stm32/am modulation`). It is found when TRT-core is cloned next to TRT-CLI or when the
@@ -351,6 +351,10 @@ add them to `PATH`. Validated workflow of `trt flash stm32`: build, flash, verif
 verify mode/HWID state. When they are not on `PATH`, the CLI uses the copies bundled with STM32CubeIDE in its default
 install folder: `C:\ST\STM32CubeIDE_*` (Windows), `/opt/st/stm32cubeide_*` or `~/st/stm32cubeide_*`
 (Linux), `/Applications/STM32CubeIDE.app` (macOS).
+
+Arduino: `trt list-modes arduino`, `trt build arduino` and `trt flash arduino` use the shared TRT-core
+runtime and PlatformIO (see [Arduino](#arduino-development) below). ESP32 has a platform implementation in
+TRT-core but no `trt build` / `trt flash` / `trt list-modes` command yet (planned).
 
 ### trt list-modes stm32
 
@@ -377,25 +381,44 @@ The description comes from the mode itself: the `// @mode-description: ...` line
 ### trt build stm32
 
 ```powershell
-trt build stm32 <mode> [--project-dir PATH]
+trt build stm32 <mode> [--board nucleo-l073rz|nucleo-l476rg] [--project-dir PATH]
 ```
 
 Builds one mode with TRT-Core included in `build/<mode>/` (CubeIDE's `Debug/` is untouched) with
 `-DACTIVE_MODE=MODE_<ID>_<NAME>`, stores `artifacts/<mode>/<mode>.elf` and records it in
 `artifacts/latest.json`. Never flashes. An unknown name lists the available modes.
+`--board` selects the board profile (default `nucleo-l073rz`; `nucleo-l476rg` builds and artifacts live
+under `build/<board>/` and `artifacts/<board>/`).
 
 ### trt flash stm32
 
 ```powershell
-trt flash stm32 [<mode>] [--project-dir PATH]
+trt flash stm32 [<mode>] [--upgrade] [--board <profile>] [--port COMx] [--project-dir PATH]
 trt flash stm32 --platformio [--port COMx] [--project-dir PATH]
 ```
 
-Flashes a stored build and never builds: with no name the latest (`latest.json`), with a name that
-mode's build. Runs `STM32_Programmer_CLI -c port=SWD -w <elf> -v -rst` (write, verify, reset). If
-nothing is built it says `Run: trt build stm32 <mode>`.
+Installs over ST-LINK (`STM32_Programmer_CLI -c port=SWD -w <elf> -v -rst`: write, verify, reset):
+- no mode: **Base Mode** (`mode_0000_base`), the manufacturing, first-programming and recovery image;
+- `--upgrade`: Base Mode, then reads the HWID and installs and verifies the matching mode;
+- `<mode>`: that mode (development); cannot be combined with `--upgrade`.
+
+The image is built first when it is missing or older than its sources. `--board` selects the board profile
+(default: detected from the ST-LINK target, else `nucleo-l073rz`).
 `--platformio` builds and uploads the legacy PlatformIO project (`TRT-stm32/src`, address 2) with
 `python -m platformio`; `--port` applies only there.
+
+### Arduino development
+
+```powershell
+trt list-modes arduino [HWID] [--project-dir PATH]
+trt build arduino <mode> [--board uno] [--project-dir PATH]
+trt flash arduino <board> [<mode>] [--port COMx] [--project-dir PATH]
+```
+
+Arduino modes are `mode_<ID>_<name>.ino` files under `TRT-arduino/modes` in the TRT-core repository
+(`--project-dir` is the TRT-core root). `build` and `flash` call PlatformIO through TRT-core's
+`tools/upload.py`; `<board>` / `--board` is the PlatformIO board ID (`uno` validated). `flash arduino`
+uploads the previously built image and defaults to `mode_0000_base`.
 
 ### trt stm32 test
 
@@ -452,6 +475,7 @@ Callable, but not shown by `trt`, `trt --help`, `trt help` or `trt board --help`
 | `trt board gpio list / read / write ...`, `pwm`, `adc`, `dac`, `i2c`, `spi`, `debug`, `modules`, `reset`, `reboot` | Simulated (mock board IDs such as `board0` only). With a real board address (`201`) they refuse with exit code 2 and send nothing: TRT-Core has no such commands yet. To restart a board: reset button, power cycle, or `trt flash stm32`. |
 | `trt board status <address>` | Reads the discovery cache (always `ready`); use `trt boards` / `trt board info` |
 | `trt protocol info / version` | Outdated placeholder describing an earlier protocol design; the implemented protocol is TRT-core V0.1 |
+| `trt --dev [name]` | Internal staging area for experimental commands (`src/trt/commands/dev.py`); intentionally not listed in `--help`, handled before Typer runs, must be the first argument |
 
 ---
 

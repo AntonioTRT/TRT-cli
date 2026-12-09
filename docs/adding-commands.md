@@ -33,6 +33,9 @@ Some command lists are written out by hand. **Update them when you add a command
 3. The docstring at the top of [src/trt/cli.py](../src/trt/cli.py) (the command tree).
 4. The docstring in [src/trt/commands/\_\_init\_\_.py](../src/trt/commands/__init__.py).
 
+Experimental commands that are not ready to be public can go in the hidden `trt --dev` area instead
+(`src/trt/commands/dev.py`, `DEV_COMMANDS`; it documents how to add, change, remove and promote one).
+
 `trt --help` and `trt <group> --help` are **generated automatically** from the
 `help=` text, so you don't edit them. For a new top-level command or group, also add one
 line to `EXAMPLES` in `src/trt/cli.py`: `trt --help` prints it under the description, and

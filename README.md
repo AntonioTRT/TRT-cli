@@ -264,8 +264,9 @@ HWID, MATCH / MISMATCH display, `trt board update` (build, flash, reboot, verify
 
 Known limitations:
 
-- `trt board update` supports STM32 over SWD (ST-LINK) only; Arduino and ESP32 firmware has no
-  modes or HWID yet, so those boards show `NO MODE`.
+- `trt board update` supports STM32 over SWD (ST-LINK) only; Arduino is built and uploaded with
+  `trt build arduino` / `trt flash arduino`; ESP32 has no CLI build/flash/update yet (planned). Arduino and
+  ESP32 images that do not report a `mode_<ID>_*` name show `NO MODE`.
 - A board with the wrong mode keeps running it until updated (firmware fallback to Base Mode is planned).
 - `trt lcd`, `trt led`, `trt protocol` and the board peripheral commands (`gpio`, `pwm`, `adc`, `dac`,
   `i2c`, `spi`, `debug`, ...) are simulated and hidden from the help screens.

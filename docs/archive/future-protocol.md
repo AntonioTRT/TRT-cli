@@ -1,6 +1,6 @@
 # TRT Protocol — Design Notes
 
-> **Historical design notes, superseded.** The implemented protocol is TRT V0.1 (TRT-core
+> **Status: OBSOLETE - replaced by TRT V0.1 (TRT-core `docs/protocol-v0.1-wire-format.md`); kept for traceability.** Historical design notes, superseded. The implemented protocol is TRT V0.1 (TRT-core
 > `docs/protocol-v0.1-wire-format.md`); the frame described here (magic `TR`) was never implemented.
 
 
