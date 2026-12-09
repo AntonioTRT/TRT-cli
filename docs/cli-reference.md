@@ -475,7 +475,6 @@ Callable, but not shown by `trt`, `trt --help`, `trt help` or `trt board --help`
 | `trt board gpio list / read / write ...`, `pwm`, `adc`, `dac`, `i2c`, `spi`, `debug`, `modules`, `reset`, `reboot` | Simulated (mock board IDs such as `board0` only). With a real board address (`201`) they refuse with exit code 2 and send nothing: TRT-Core has no such commands yet. To restart a board: reset button, power cycle, or `trt flash stm32`. |
 | `trt board status <address>` | Reads the discovery cache (always `ready`); use `trt boards` / `trt board info` |
 | `trt protocol info / version` | Outdated placeholder describing an earlier protocol design; the implemented protocol is TRT-core V0.1 |
-| `trt --dev [name]` | Internal staging area for experimental commands (`src/trt/commands/dev.py`); intentionally not listed in `--help`, handled before Typer runs, must be the first argument |
 
 ---
 
