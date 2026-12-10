@@ -6,7 +6,7 @@ second) on the same line. While waiting for a reply the transport skips event fr
 heartbeat can be lost on the board side (the frame is dropped); when the board is evidently alive
 (it sent frames, just not our reply) the request is sent again, up to ``retries`` times. A silent port
 fails after one attempt, so discovery stays fast on ports without a TRT board. Every command sent
-through this transport is a read-only query, so repeating it is safe.
+through this transport is a read-only query or an idempotent mode command, so repeating it is safe.
 """
 
 from __future__ import annotations
@@ -95,8 +95,8 @@ class SerialTransport(Transport):
             )
         return self._to_response(request, decoded)
 
-    def exchange_command(self, command: int, board_id: str | int) -> Frame:
-        """Send one V0.1 command and return its reply frame.
+    def exchange_command(self, command: int, board_id: str | int, payload: bytes = b"") -> Frame:
+        """Send one V0.1 command (with an optional payload) and return its reply frame.
 
         Within one attempt, frames are read until the reply with the request's sequence ID arrives or
         ``timeout`` seconds pass; event frames and stale replies are skipped. If the attempt ends
@@ -113,7 +113,9 @@ class SerialTransport(Transport):
             tries += 1
             sequence_id = self._next_sequence_id()
             connection.reset_input_buffer()
-            request = self._encode_frame(board_id=parsed_board_id, sequence_id=sequence_id, command=command)
+            request = self._encode_frame(
+                board_id=parsed_board_id, sequence_id=sequence_id, command=command, payload=payload
+            )
             _protocol_debug(
                 f"TX {self.port} board={parsed_board_id} seq={sequence_id} "
                 f"cmd=0x{command:04X} raw={request.hex(' ')}"
@@ -252,15 +254,15 @@ class SerialTransport(Transport):
         self._sequence_id = (self._sequence_id + 1) & 0xFFFF
         return self._sequence_id
 
-    def _encode_frame(self, board_id: int, sequence_id: int, command: int) -> bytes:
+    def _encode_frame(self, board_id: int, sequence_id: int, command: int, payload: bytes = b"") -> bytes:
         body = self._SYNC + bytes([self._VERSION, self._FLAGS]) + struct.pack(
             ">HHHH",
             board_id,
             sequence_id,
             command,
-            0,
+            len(payload),
         )
-        return body + b"\x00\x00"
+        return body + payload + b"\x00\x00"
 
     def _decode_frame(self, data: bytes) -> Frame:
         if len(data) < self._HEADER_SIZE + self._CRC_SIZE:
