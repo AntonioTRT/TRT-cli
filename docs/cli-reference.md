@@ -36,6 +36,7 @@ trt listen              monitor the running board (Ctrl+C)
 | `trt` | Quick Start: the five workflow commands |
 | `trt --help` | All visible commands grouped: Board Discovery, Board Management, Monitoring, Development, Information, each with a usage example |
 | `trt help` | Full reference: concepts, reading MATCH / MISMATCH, typical workflow, heartbeat, commands |
+| `trt help boards` | Only the available modes with their HWID, and the board commands |
 | `trt <command> --help` | Options of one command |
 
 ---
@@ -501,6 +502,15 @@ Sends the six TRT V0.1 commands (PING, FW_VERSION, BOARD_VERSION, INFO, STATUS, 
 
 See [Workflow and help levels](#workflow-and-help-levels). Help text is plain ASCII and fits an
 80-column terminal.
+
+`trt help boards` shows only two things:
+
+- **Available modes**: every STM32 mode in TRT-core (`Sources/modes/mode_<ID>_<name>.c`) with its HWID as
+  the pin pattern (`0010`) and its `// @mode-description:` line, the same source as `trt list-modes stm32`.
+  A new mode file appears automatically. Without a TRT-core checkout it says so and still lists the commands.
+- **Board commands**: `trt discover`, `trt boards` and every visible `trt board` command, with the
+  description `trt --help` / `trt board --help` shows. They are read from the command tree, so a changed
+  description or a new command appears here too; hidden commands (simulated ones, `reset`) stay hidden.
 
 ### trt version
 

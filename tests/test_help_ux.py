@@ -109,3 +109,49 @@ def test_examples_are_valid_commands() -> None:
 
 def test_trt_help_has_no_example_lines() -> None:
     assert not re.search(r"^\s*example\s{2,}", runner.invoke(app, ["help"]).output, flags=re.MULTILINE)
+
+
+def test_help_boards_lists_modes_from_trt_core_and_the_board_commands(tmp_path, monkeypatch) -> None:
+    from trt.commands import help as help_module
+
+    modes = tmp_path / "Sources" / "modes"
+    modes.mkdir(parents=True)
+    (modes / "mode_0000_base.c").write_text("// @mode-description: Base Mode\n", encoding="utf-8")
+    (modes / "mode_0013_ledctl.c").write_text("// @mode-description: LED control\n", encoding="utf-8")
+    monkeypatch.setattr(help_module, "resolve_cubeide_dir", lambda _project_dir: tmp_path)
+
+    output = runner.invoke(app, ["help", "boards"]).output
+    assert re.search(r"mode_0000_base\s+0000\s+Base Mode", output)
+    assert re.search(r"mode_0013_ledctl\s+1101\s+LED control", output)  # HWID as the binary pin pattern
+    # Commands and descriptions come from the command tree, so they are the ones `trt --help` shows.
+    for usage, description in (
+        ("trt discover", "Scan serial ports"),
+        ("trt board info <address>", "Board status"),
+        ("trt board update <address>", "Install the mode that matches the HWID"),
+        ("trt board led-pwm <address> <percent>", "LED brightness"),
+        ("trt board read <address> <input>", "Latest reading"),
+    ):
+        assert re.search(rf"{re.escape(usage)}\s+{description}", output), usage
+    for hidden in ("trt board gpio", "trt board status", "trt board active-program", "Concepts"):
+        assert hidden not in output  # hidden commands stay hidden; not the full reference
+
+
+def test_help_boards_without_trt_core_says_so(monkeypatch) -> None:
+    import typer
+
+    from trt.commands import help as help_module
+
+    def missing(_project_dir):  # type: ignore[no-untyped-def]
+        raise typer.BadParameter("not found")
+
+    monkeypatch.setattr(help_module, "resolve_cubeide_dir", missing)
+    result = runner.invoke(app, ["help", "boards"])
+    assert result.exit_code == 0
+    assert "TRT-core not found" in result.output
+    assert "trt board info <address>" in result.output
+
+
+def test_help_rejects_an_unknown_topic() -> None:
+    result = runner.invoke(app, ["help", "nope"])
+    assert result.exit_code == 2
+    assert "Topics: boards" in result.output

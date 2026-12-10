@@ -6,6 +6,7 @@ Three levels of help, from short to complete:
     trt          Quick Start: the five commands of the board workflow (quickstart.py)
     trt --help   Commands grouped by purpose, with descriptions (Typer, rich_help_panel)
     trt help     Full reference: concepts, MATCH/MISMATCH, workflow, heartbeat, commands (help.py)
+    trt help boards   Modes with their HWID (from TRT-core) + board commands (from the command tree)
 
 User workflow:  discover -> boards -> info -> hwid -> update -> MATCH -> listen (quickstart.WORKFLOW)
 
@@ -26,7 +27,7 @@ from trt.commands.build import app as build_app
 from trt.commands.console_io import discard_stdout, stdout_closed
 from trt.commands.discover import run_discover
 from trt.commands.flash import app as flash_app
-from trt.commands.help import show_help
+from trt.commands.help import show_boards_help, show_help
 from trt.commands.lcd import app as lcd_app
 from trt.commands.led import app as led_app
 from trt.commands.listen import run_listen, run_listen_verbose
@@ -168,10 +169,21 @@ def listen_verbose() -> None:
     run_listen_verbose()
 
 
-@app.command(rich_help_panel=INFORMATION, help=_described("help", "Full reference: concepts, workflow, heartbeat, all commands"))
-def help() -> None:
-    """Display the full TRT reference."""
-    show_help()
+@app.command(
+    rich_help_panel=INFORMATION,
+    help=_described("help", "Full reference: concepts, workflow, heartbeat, all commands"),
+)
+def help(
+    topic: str | None = typer.Argument(None, metavar="[TOPIC]", help="boards: only the modes with their HWID and the board commands"),
+) -> None:
+    """Display the full TRT reference, or one topic of it."""
+    if topic is None:
+        show_help()
+    elif topic.lower() == "boards":
+        show_boards_help()
+    else:
+        typer.echo(f"Unknown help topic '{topic}'. Topics: boards", err=True)
+        raise typer.Exit(2)
 
 
 @app.command(rich_help_panel=INFORMATION, help=_described("version", "Show the TRT CLI version"))

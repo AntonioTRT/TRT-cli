@@ -16,6 +16,8 @@ All notable changes to TRT-CLI. Dates are YYYY-MM-DD.
 - `trt board read <address> A0`: the latest analog reading the board's mode publishes (ANALOG_READ
   `0x000C`; STM32 mode `mode_0008_analog_read`, HWID `1000`, publishes A0).
 - `trt board` accepts the address first for single commands: `trt board 101 mode`, `trt board 101 read A0`.
+- `trt help boards`: only the available modes with their HWID (read from TRT-core) and the board commands
+  (read from the command tree, the same descriptions as `trt --help`).
 
 ### Changed
 
