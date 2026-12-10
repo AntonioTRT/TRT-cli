@@ -155,3 +155,10 @@ def test_help_rejects_an_unknown_topic() -> None:
     result = runner.invoke(app, ["help", "nope"])
     assert result.exit_code == 2
     assert "Topics: boards" in result.output
+
+
+def test_trt_help_points_to_help_boards_and_help_boards_shows_force() -> None:
+    assert "trt help boards" in runner.invoke(app, ["help"]).output.split("Concepts")[0]  # in the intro
+    output = " ".join(runner.invoke(app, ["help", "boards"]).output.split())
+    assert "trt board update <address> Install the mode that matches the HWID" in output
+    assert "--force <mode>: install that mode instead" in output  # from the command's own short help

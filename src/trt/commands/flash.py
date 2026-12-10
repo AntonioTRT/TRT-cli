@@ -271,7 +271,33 @@ def _print_next_step(after: BoardSummary | None) -> None:
         )
 
 
-def _detect_board() -> str:
+def stlink_for_port(port: str) -> str | None:
+    """Serial number of the ST-LINK whose virtual COM port is `port`, or None.
+
+    An on-board ST-LINK reports its own serial number on its virtual COM port, so the probe that
+    programs a board is the one behind that board's serial port: with several boards connected,
+    detection and flashing then reach this board, not whichever probe STM32_Programmer_CLI finds first.
+    None (port not found, no serial number, or no such probe listed) keeps the plain `port=SWD`.
+    """
+    from serial.tools import list_ports
+
+    serial = next((info.serial_number for info in list_ports.comports() if info.device == port), None)
+    programmer = shutil.which("STM32_Programmer_CLI")
+    if not serial or programmer is None:
+        return None
+    try:
+        probes = subprocess.check_output([programmer, "-l", "st-link"], stderr=subprocess.STDOUT, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return serial if serial.upper() in probes.upper() else None
+
+
+def _swd(serial: str | None) -> list[str]:
+    """STM32_Programmer_CLI connection: the first probe, or the probe with this serial number."""
+    return ["-c", "port=SWD"] if serial is None else ["-c", "port=SWD", f"sn={serial}"]
+
+
+def _detect_board(serial: str | None = None) -> str:
     """Board name from the DEV_ID the ST-LINK reads from the target (L073 0x447, L476 0x415).
 
     Falls back to the default board when nothing can be read (no programmer, no probe): the flash step that
@@ -283,7 +309,7 @@ def _detect_board() -> str:
         return DEFAULT_BOARD
     try:
         output = subprocess.check_output(
-            [programmer, "-c", "port=SWD"], stderr=subprocess.STDOUT, text=True, timeout=30
+            [programmer, *_swd(serial)], stderr=subprocess.STDOUT, text=True, timeout=30
         )
     except (OSError, subprocess.SubprocessError):
         return DEFAULT_BOARD
@@ -302,7 +328,7 @@ def _detect_board() -> str:
     raise typer.Exit(1)
 
 
-def flash_stm32_elf(elf: Path, name: str) -> None:
+def flash_stm32_elf(elf: Path, name: str, serial: str | None = None) -> None:
     """Flash an .elf over SWD, verify it and reset the board (-rst) so the new image starts."""
     ensure_stm32_tools(("STM32_Programmer_CLI",))
     programmer = shutil.which("STM32_Programmer_CLI")
@@ -315,7 +341,7 @@ def flash_stm32_elf(elf: Path, name: str) -> None:
         raise typer.Exit(1)
 
     console.print(f"  [cyan]Flashing[/cyan] {name}: {elf}")
-    run_checked([programmer, "-c", "port=SWD", "-w", str(elf), "-v", "-rst"], "Flashing failed")
+    run_checked([programmer, *_swd(serial), "-w", str(elf), "-v", "-rst"], "Flashing failed")
     console.print(f"\n  [bold green]{name} flashed successfully.[/bold green]")
 
 

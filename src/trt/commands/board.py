@@ -21,7 +21,7 @@ from trt.services.board_service import BoardActionResult, BoardService, RealBoar
 from trt.services.mode_command_service import LED_OFF, LED_ON, LED_PWM, LED_RESET, LED_STATUS
 
 if TYPE_CHECKING:
-    from trt.services.board_update_service import UpdatePlan
+    from trt.services.board_update_service import BoardState, UpdatePlan
 
 console = Console()
 
@@ -306,17 +306,28 @@ _register_query("mode", "Alias of: trt board mode", name="active-program", hidde
 @board_app.command(
     "update",
     rich_help_panel=STATUS_PANEL,
-    short_help="Install the mode that matches the HWID (--check: report only)",
+    short_help=(
+        "Install the mode that matches the HWID. --check: report only. --force <mode>: install that mode "
+        "instead (it runs only on its own HWID)"
+    ),
     help=(
         "Compare the HWID read from the hardware with the HWID the installed mode expects. "
         "MATCH: nothing to do. MISMATCH: build the matching mode, flash it, wait for the "
-        "reboot and verify MATCH. --check only reports (exit 0 = MATCH, 1 = MISMATCH). STM32 only today."
+        "reboot and verify MATCH. --check only reports (exit 0 = MATCH, 1 = MISMATCH). "
+        "--force MODE installs MODE instead of the HWID's mode (e.g. trt board update 201 --force "
+        "mode_0013_ledctl) and reports MATCH / MISMATCH; on a MISMATCH the board keeps the mode "
+        "suspended and runs Base Mode only. STM32 only today."
     ),
 )
 def board_update(
     board_id: str = typer.Argument(..., metavar="ADDRESS", help="Board address shown by trt boards, e.g. 201"),
     port: str | None = typer.Option(None, "--port", "-p", help="Serial port, e.g. COM9"),
     check: bool = typer.Option(False, "--check", help="Only report; exit 1 on mismatch, never build or flash"),
+    force: str | None = typer.Option(
+        None, "--force", metavar="MODE",
+        help="Install MODE (e.g. mode_0013_ledctl) instead of the mode the HWID selects; the board runs it "
+        "only on its own HWID",
+    ),
     project_dir: Path | None = typer.Option(
         None,
         "--project-dir",
@@ -328,7 +339,9 @@ def board_update(
     ),
 ) -> None:
     from trt.commands.build import build_stm32_mode, list_modes, resolve_cubeide_dir
-    from trt.commands.flash import flash_stm32_elf
+    from trt.commands.flash import _detect_board, flash_stm32_elf, stlink_for_port
+    from trt.core.modes import HWID_BITS, mode_id
+    from trt.core.node import is_chained_address
     from trt.services.board_update_service import (
         SUPPORTED_FAMILIES,
         HwidUnsupportedError,
@@ -337,6 +350,9 @@ def board_update(
         wait_for_board,
     )
 
+    if force is not None and check:
+        console.print("\n  [red]--check only reports; it cannot be combined with --force.[/red]\n")
+        raise typer.Exit(2)
     console.print()
     try:
         state = read_board_state(board_id, port)
@@ -364,6 +380,47 @@ def board_update(
         raise typer.Exit(1) from error
     _print_update_plan(plan)
 
+    def install(mode: str) -> BoardState:
+        """Build `mode` for the board behind this address, flash it over its own ST-LINK, wait for it."""
+        if is_chained_address(int(state.board_id)):
+            console.print(f"  [red]Board {state.board_id} is chained over I2C: it cannot be flashed through "
+                          "its master.[/red] Connect its own ST-LINK and use trt flash stm32.\n")
+            raise typer.Exit(1)
+        serial = stlink_for_port(state.port)
+        elf = build_stm32_mode(cube_dir, mode, _detect_board(serial))  # board profile read from the chip
+        flash_stm32_elf(elf, mode, serial)
+        console.print("  [cyan]Waiting for the board to reboot...[/cyan]")
+        try:
+            return wait_for_board(state.board_id, state.port)
+        except TimeoutError as error:
+            console.print(f"\n  [red]{error}[/red]\n")
+            raise typer.Exit(1) from error
+
+    if force is not None:
+        available = list_modes(cube_dir)
+        if force not in available:
+            console.print(f"  [red]Unknown mode '{force}'.[/red] Available: {', '.join(available) or 'none'}.\n")
+            raise typer.Exit(2)
+        console.print(f"  [yellow]--force:[/yellow] installing {force} instead of the HWID's mode "
+                      f"({plan.required or 'none'}).\n")
+        after = install(force)
+        _print_update_plan(plan_update(after, cube_dir))
+        if after.installed != force:
+            console.print(f"  [red]Verification failed: board reports {after.installed or 'no mode'}, "
+                          f"expected {force}.[/red]\n")
+            raise typer.Exit(1)
+        forced_id = mode_id(force)
+        if forced_id == after.hwid:
+            console.print(f"  [bold green]MATCH[/bold green] - {force} installed, verified and running.\n")
+        elif forced_id is not None and forced_id >= 1 << HWID_BITS:
+            console.print(f"  {force} installed and verified. Its ID is outside the HWID range, so it runs "
+                          "without a HWID check (installed by name only).\n")
+        else:
+            console.print(f"  [bold red]MISMATCH[/bold red] - {force} installed and verified, but the hardware "
+                          f"is HWID {describe_hwid(after.hwid)}: the mode is suspended and the board runs "
+                          f"Base Mode only.\n  Back to the HWID's mode: trt board update {state.board_id}\n")
+        return
+
     if plan.required is None:
         console.print(f"  [red]No mode for HWID {describe_hwid(state.hwid)}.[/red] "
                       f"Available: {', '.join(list_modes(cube_dir)) or 'none'}.\n")
@@ -378,15 +435,7 @@ def board_update(
         console.print(f"  Update with: trt board update {state.board_id}\n")
         raise typer.Exit(1)
 
-    elf = build_stm32_mode(cube_dir, plan.required)
-    flash_stm32_elf(elf, plan.required)
-    console.print("  [cyan]Waiting for the board to reboot...[/cyan]")
-    try:
-        after = wait_for_board(state.board_id, state.port)
-    except TimeoutError as error:
-        console.print(f"\n  [red]{error}[/red]\n")
-        raise typer.Exit(1) from error
-
+    after = install(plan.required)
     verified = plan_update(after, cube_dir)
     _print_update_plan(verified)
     if not verified.matches:

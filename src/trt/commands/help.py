@@ -48,6 +48,10 @@ def show_help() -> None:
         "update it, and monitor the board. Workflow:\n"
         f"[bold]{WORKFLOW}[/bold]"
     )
+    _text(
+        "Only the available modes, their HWIDs and the board commands (with options\n"
+        "such as update --force): [cyan]trt help boards[/cyan]"
+    )
 
     _section("Concepts")
     _text("[bold]Board Address[/bold]  How TRT talks to a board: the number in every command.")

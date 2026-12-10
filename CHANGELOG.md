@@ -16,12 +16,20 @@ All notable changes to TRT-CLI. Dates are YYYY-MM-DD.
 - `trt board read <address> A0`: the latest analog reading the board's mode publishes (ANALOG_READ
   `0x000C`; STM32 mode `mode_0008_analog_read`, HWID `1000`, publishes A0).
 - `trt board` accepts the address first for single commands: `trt board 101 mode`, `trt board 101 read A0`.
+- `trt board update <address> --force <mode>`: install a named mode instead of the HWID's one, with the
+  same build, flash, reboot and verification; HWID and MATCH / MISMATCH are reported. On a MISMATCH the
+  firmware (TRT-core launcher) keeps the mode suspended and runs Base Mode only.
+- `trt help` points to `trt help boards`; the update row there shows `--force`.
 - Mode descriptions are read from the `const char mode_description[]` constant in each mode source
   (TRT-core), replacing the `// @mode-description:` comment line.
 - `trt help boards`: only the available modes with their HWID (read from TRT-core) and the board commands
   (read from the command tree, the same descriptions as `trt --help`).
 
 ### Changed
+
+- `trt board update` builds for the board read from the chip over ST-LINK (L476RG too; it always built
+  for the L073RZ), uses the ST-LINK behind the board's COM port when several are connected, and refuses
+  to flash a chained board through its master.
 
 - `trt listen` / `trt listen-verbose` keep running without boards and follow serial ports: new ports
   are opened, unplugged ones closed. They send one PING when a port opens and when its board restarts,

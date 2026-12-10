@@ -171,7 +171,8 @@ trt board reset 201           #   201  ACK  reset: saved LED state cleared, LED 
 
 Real commands to the NUCLEO-L476RG running `mode_0013_ledctl` (HWID 1101), sent as MODE_COMMAND (`0x0030`,
 payload: mode ID 13, op, argument). The LED state survives software resets and is cleared by `reset`.
-`trt board update` clears it too (it only flashes on MISMATCH, and the mode drops its state on MISMATCH).
+On a MISMATCH the mode does not start, so it neither restores nor clears the state; installing the mode
+again on the same board restores a state saved earlier (`trt board reset` clears it).
 Exit 2 with a message when the board answers NACK: `not executed ... MISMATCH` (HWID is not 13, or another
 mode is installed) or `invalid command or argument` (e.g. `led-pwm 201 101`: the board, not the CLI,
 rejects values above 100). Exit 1: no answer. `trt board reset` on any other board is still refused
@@ -195,6 +196,7 @@ platform or its tag is missing.
 
 ```powershell
 trt board update 201 [--check] [--port COM9] [--project-dir PATH]
+trt board update 201 --force <mode> [--port COM9] [--project-dir PATH]
 ```
 
 1. Reads HWID, installed mode and board family over one serial connection.
@@ -202,6 +204,20 @@ trt board update 201 [--check] [--port COM9] [--project-dir PATH]
 3. `MATCH`: prints `No update required.`, exit 0.
 4. Otherwise (or with `--check`, which stops here with exit 1): builds the mode, flashes it over
    ST-LINK with verify and reset, waits up to 20 s for the board to answer, re-reads and verifies.
+
+The image is built for the board found on the ST-LINK (L073RZ or L476RG, read from the chip). With
+several boards connected, the ST-LINK behind the board's own COM port is used (its serial number), so
+detection and flashing reach that board. A chained board (e.g. 202) is never flashed through its master:
+update stops with exit 1 (connect its own ST-LINK and use `trt flash stm32`).
+
+**`--force <mode>`** installs that mode instead of the one the HWID selects, e.g.
+`trt board update 201 --force mode_0013_ledctl`: same build, flash, reboot and verification (the board
+must report the requested mode), then HWID and MATCH / MISMATCH are printed. It skips only the HWID-based
+choice, not the safety: on a MISMATCH the firmware does not start the mode and runs Base Mode only (TRT-core
+`docs/modes.md`, MATCH / MISMATCH). A mode ID outside the HWID range (`mode_0016_siggen`) runs without a
+HWID check. An unknown mode name exits 2 with the list of modes; `--force` with `--check` exits 2.
+Exit 0 after a verified forced install, MATCH or MISMATCH. `trt board update 201` (no `--force`) is the way
+back to the HWID's mode.
 
 ```text
   Board             201 (STM32, COM9)
