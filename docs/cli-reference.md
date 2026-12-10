@@ -437,8 +437,9 @@ With a `HWID`, shows that mode and what it does: `trt list-modes stm32 0x02`. Ac
 number from the file name; plain digits other than 0/1 are decimal). Exit 1 if no mode has that HWID,
 2 if the text is not a HWID. Exit 1 if no mode file is found. `trt list-programs` is a hidden alias.
 
-The description comes from the mode itself: the `// @mode-description: ...` line in its
-`mode_<ID>_<name>.c` (TRT-core). A new mode file appears in the table and the lookup with no CLI change.
+The description comes from the mode itself: the `const char mode_description[] = "...";` constant near
+the top of its `mode_<ID>_<name>.c` (TRT-core; adjacent string literals are joined). Edit it there and
+both `trt list-modes stm32 <HWID>` and `trt help boards` show the new text. A new mode file appears in the table and the lookup with no CLI change.
 
 ### trt build stm32
 
@@ -506,7 +507,7 @@ See [Workflow and help levels](#workflow-and-help-levels). Help text is plain AS
 `trt help boards` shows only two things:
 
 - **Available modes**: every STM32 mode in TRT-core (`Sources/modes/mode_<ID>_<name>.c`) with its HWID as
-  the pin pattern (`0010`) and its `// @mode-description:` line, the same source as `trt list-modes stm32`.
+  the pin pattern (`0010`) and its `mode_description` constant, the same source as `trt list-modes stm32`.
   A new mode file appears automatically. Without a TRT-core checkout it says so and still lists the commands.
 - **Board commands**: `trt discover`, `trt boards` and every visible `trt board` command, with the
   description `trt --help` / `trt board --help` shows. They are read from the command tree, so a changed

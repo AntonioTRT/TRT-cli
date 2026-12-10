@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import typer
 from rich.console import Console
 
 from trt.core.modes import MODE_NAME as _MODE_NAME
-from trt.core.modes import format_hwid, mode_id
+from trt.core.modes import format_hwid, mode_id, read_mode_description
 
 console = Console()
 app = typer.Typer(help="Build board firmware without flashing", no_args_is_help=True)
@@ -58,13 +57,9 @@ def list_modes(cube_dir: Path) -> list[str]:
     )
 
 
-MODE_DESCRIPTION_TAG = re.compile(r"^\s*//\s*@mode-description:\s*(.+?)\s*$", re.MULTILINE)
-
-
 def mode_description(cube_dir: Path, mode: str) -> str | None:
-    """What a mode does, from the `// @mode-description: ...` line in its own source file (None if absent)."""
-    match = MODE_DESCRIPTION_TAG.search((cube_dir / MODES_SUBDIR / f"{mode}.c").read_text(encoding="utf-8"))
-    return match.group(1) if match else None
+    """What a mode does, from the `mode_description` constant in its own source file (None if absent)."""
+    return read_mode_description((cube_dir / MODES_SUBDIR / f"{mode}.c").read_text(encoding="utf-8"))
 
 
 def mode_macro(mode: str) -> str:
@@ -107,8 +102,7 @@ def list_arduino_modes(core_dir: Path) -> list[str]:
 
 def arduino_mode_description(core_dir: Path, mode: str) -> str | None:
     path = core_dir / "TRT-arduino" / "modes" / f"{mode}.ino"
-    match = MODE_DESCRIPTION_TAG.search(path.read_text(encoding="utf-8"))
-    return match.group(1) if match else None
+    return read_mode_description(path.read_text(encoding="utf-8"))
 
 
 def cubeide_tool_dirs() -> list[Path]:

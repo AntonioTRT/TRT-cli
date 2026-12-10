@@ -116,8 +116,8 @@ def test_help_boards_lists_modes_from_trt_core_and_the_board_commands(tmp_path, 
 
     modes = tmp_path / "Sources" / "modes"
     modes.mkdir(parents=True)
-    (modes / "mode_0000_base.c").write_text("// @mode-description: Base Mode\n", encoding="utf-8")
-    (modes / "mode_0013_ledctl.c").write_text("// @mode-description: LED control\n", encoding="utf-8")
+    (modes / "mode_0000_base.c").write_text('const char mode_description[] = "Base Mode";\n', encoding="utf-8")
+    (modes / "mode_0013_ledctl.c").write_text('const char mode_description[] = "LED control";\n', encoding="utf-8")
     monkeypatch.setattr(help_module, "resolve_cubeide_dir", lambda _project_dir: tmp_path)
 
     output = runner.invoke(app, ["help", "boards"]).output

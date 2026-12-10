@@ -37,6 +37,21 @@ RESERVED_HWID: dict[int, str] = {
 }
 
 
+# `const char mode_description[] = "..." "...";` in a mode's own source file (C or C++: STM32 .c,
+# Arduino .ino, any future platform). Adjacent string literals are joined, as the compiler does.
+_MODE_DESCRIPTION = re.compile(r'\bconst\s+char\s+mode_description\s*\[\s*\]\s*=\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+);')
+_C_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def read_mode_description(source: str) -> str | None:
+    """What a mode does, from its `mode_description` constant (None if the source defines none)."""
+    match = _MODE_DESCRIPTION.search(source)
+    if match is None:
+        return None
+    text = "".join(_C_STRING.findall(match.group(1)))
+    return re.sub(r"\\(.)", r"\1", text).strip() or None
+
+
 def mode_id(mode: str | None) -> int | None:
     """Mode ID (= HWID it expects) from a mode name: mode_0002_analog -> 2; None if not mode_<ID>_*."""
     match = MODE_NAME.match(mode or "")

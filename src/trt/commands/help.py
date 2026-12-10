@@ -243,7 +243,7 @@ def show_help() -> None:
 # ---------------------------------------------------------------------------
 # trt help boards
 # ---------------------------------------------------------------------------
-# Nothing here is typed twice: modes come from TRT-core (the same files and `@mode-description` lines
+# Nothing here is typed twice: modes come from TRT-core (the same files and `mode_description` constants
 # as `trt list-modes stm32`), commands from the live command tree (the same descriptions and
 # examples as `trt --help` / `trt board --help`; hidden commands stay hidden).
 

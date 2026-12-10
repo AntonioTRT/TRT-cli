@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from trt.cli import app
-from trt.core.modes import parse_hwid_selector
+from trt.core.modes import parse_hwid_selector, read_mode_description
 from trt.core.platform_meta import hwid_pins, load_platform
 
 runner = CliRunner(env={"COLUMNS": "100"})
@@ -20,9 +20,9 @@ def _project(tmp_path: Path) -> list[str]:
     modes = cube_dir / "Sources" / "modes"
     modes.mkdir(parents=True)
     (cube_dir / "CMakeLists.txt").write_text("project(trt01)\n", encoding="utf-8")
-    (modes / "mode_0002_analog.c").write_text("// @mode-description: Reads analog channels.\n", encoding="utf-8")
-    (modes / "mode_0005_display_i2c.c").write_text("// no tag here\n", encoding="utf-8")
-    (modes / "mode_0007_future_widget.c").write_text("// @mode-description: A brand new mode.\n", encoding="utf-8")
+    (modes / "mode_0002_analog.c").write_text('const char mode_description[] = "Reads analog channels.";\n', encoding="utf-8")
+    (modes / "mode_0005_display_i2c.c").write_text("// no description here\n", encoding="utf-8")
+    (modes / "mode_0007_future_widget.c").write_text('const char mode_description[] = "A brand new mode.";\n', encoding="utf-8")
     return ["--project-dir", str(tmp_path / "TRT-stm32")]
 
 
@@ -64,7 +64,33 @@ def test_lookup_of_a_new_mode_uses_its_own_description(tmp_path: Path) -> None:
 
 def test_lookup_without_description_says_how_to_add_one(tmp_path: Path) -> None:
     result = runner.invoke(app, ["list-modes", "stm32", "0x05", *_project(tmp_path)])
-    assert result.exit_code == 0 and "@mode-description" in result.stdout
+    assert result.exit_code == 0 and "const char mode_description[]" in result.stdout
+
+
+def test_description_constant_is_read_like_the_compiler_reads_it() -> None:
+    source = (
+        '#if ACTIVE_MODE == MODE_0002_ANALOG\n'
+        '// @mode-description: an old comment is not read\n'
+        'const char mode_description[] =\n'
+        '    "Pulse train on \\"DAC\\" "\n'
+        '    "channel 1.";\n'
+        'const char mode_name[] = "mode_0002_analog";\n'
+    )
+    assert read_mode_description(source) == 'Pulse train on "DAC" channel 1.'
+    assert read_mode_description('const char mode_name[] = "mode_0002_analog";') is None
+
+
+def test_editing_the_description_updates_list_modes_and_help_boards(tmp_path: Path, monkeypatch) -> None:
+    from trt.commands import help as help_module
+
+    project = _project(tmp_path)
+    cube_dir = tmp_path / "TRT-stm32" / "am modulation"
+    monkeypatch.setattr(help_module, "resolve_cubeide_dir", lambda _project_dir: cube_dir)
+    source = cube_dir / "Sources" / "modes" / "mode_0002_analog.c"
+    for text in ("First text.", "Edited text."):
+        source.write_text(f'const char mode_description[] =\n    "{text}";\n', encoding="utf-8")
+        assert text in runner.invoke(app, ["list-modes", "stm32", "0010", *project]).stdout
+        assert text in runner.invoke(app, ["help", "boards"]).stdout
 
 
 def test_lookup_errors(tmp_path: Path) -> None:

@@ -18,7 +18,7 @@ def _core(tmp_path: Path) -> Path:
     (core / "tools").mkdir()
     (core / "tools" / "upload.py").write_text("# upload tool\n", encoding="utf-8")
     (modes / "mode_0000_base.ino").write_text(
-        "// @mode-description: Recovery and maintenance mode.\n",
+        'const char mode_description[] =\n    "Recovery and maintenance "\n    "mode.";\n',  # split literal, as in TRT-core
         encoding="utf-8",
     )
     return core

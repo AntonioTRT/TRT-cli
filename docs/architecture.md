@@ -301,8 +301,9 @@ The following remain outside the current 1.0.0 hardware-validated slice:
 rendering are already platform-neutral (`trt.core.modes`). Only *where the files are* is STM32-specific
 (`Sources/modes` under the CubeIDE project, `resolve_cubeide_dir`, `list-modes stm32`). Arduino already has
 its own source (`TRT-arduino/modes/mode_<ID>_<name>.ino`, `list-modes arduino`); ESP32 has none yet
-(planned). For ESP32: give it the same `mode_<ID>_<name>.<c|cpp>` files carrying a
-`// @mode-description:` line and a small per-platform "mode source" (directory resolver + file suffixes)
+(planned). For ESP32: give it the same `mode_<ID>_<name>.<c|cpp>` files defining a
+`const char mode_description[]` constant (read by `trt.core.modes.read_mode_description`, which already
+parses any C / C++ source) and a small per-platform "mode source" (directory resolver + file suffixes)
 feeding the same `list_modes` / `mode_description`. The table and lookup code does not change.
 
 **TRT-Core as the source of truth for pins (implemented).** TRT-CLI holds no pin tables. Each platform's

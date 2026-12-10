@@ -74,7 +74,7 @@ def list_modes_stm32(
     typer.echo(f"Hex : 0x{number:02X}")
     typer.echo()
     typer.echo("Description:")
-    typer.echo(mode_description(cube_dir, found) or "(no description: add a '// @mode-description:' line to the mode file)")
+    typer.echo(mode_description(cube_dir, found) or "(no description: define 'const char mode_description[] = \"...\";' in the mode file)")
 
 
 @app.command(
@@ -123,5 +123,5 @@ def list_modes_arduino(
     typer.echo("Description:")
     typer.echo(
         arduino_mode_description(core_dir, found)
-        or "(no description: add a '// @mode-description:' line to the mode sketch)"
+        or "(no description: define 'const char mode_description[] = \"...\";' in the mode sketch)"
     )
