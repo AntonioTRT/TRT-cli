@@ -1,4 +1,6 @@
 # TRT-CLI 1.0.0 (release candidate)
+> **Status: LEGACY - historical snapshot of the 1.0.0 release; current usage is in [README](README.md) and [docs/cli-reference.md](docs/cli-reference.md).**
+
 
 TRT-CLI is the host-side command line for the TRT ecosystem. It discovers TRT boards on serial
 ports, reads their identity, HWID and active mode, updates STM32 firmware to match the HWID, and

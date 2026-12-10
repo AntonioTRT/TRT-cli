@@ -2,6 +2,12 @@
 
 Each document belongs to one of three kinds. Read **Current** to use or change the CLI.
 
+## Status legend
+
+ACTIVE = implemented and used (Current section). LEGACY = kept for compatibility (hidden/simulated commands
+in cli-reference, `RELEASE_NOTES_v1.0.0.md`). PLANNED = not implemented (Design section, banners inside).
+OBSOLETE = replaced, kept for traceability (Archive section).
+
 ## Current - what exists today
 
 | Document | Contents |

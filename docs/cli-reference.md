@@ -158,6 +158,24 @@ trt board mode 201        #   201  mode: mode_0002_analog
 `hwid` sends HWID (`0x000B`); `mode` sends ACTIVE_MODE (`0x000A`). `trt board active-program` is a
 hidden alias of `mode`.
 
+### trt board led-on / led-off / led-pwm / led-status / reset (mode_0013_ledctl)
+
+```powershell
+trt board led-on 201          #   201  ACK  LED on
+trt board led-off 201         #   201  ACK  LED off
+trt board led-pwm 201 50      #   201  ACK  LED pwm 50 %
+trt board led-status 201      #   201  ACK  LED level 50 % (pwm)
+trt board reset 201           #   201  ACK  reset: saved LED state cleared, LED off, board rebooting
+```
+
+Real commands to the NUCLEO-L476RG running `mode_0013_ledctl` (HWID 1101), sent as MODE_COMMAND (`0x0030`,
+payload: mode ID 13, op, argument). The LED state survives software resets and is cleared by `reset`.
+`trt board update` clears it too (it only flashes on MISMATCH, and the mode drops its state on MISMATCH).
+Exit 2 with a message when the board answers NACK: `not executed ... MISMATCH` (HWID is not 13, or another
+mode is installed) or `invalid command or argument` (e.g. `led-pwm 201 101`: the board, not the CLI,
+rejects values above 100). Exit 1: no answer. `trt board reset` on any other board is still refused
+(TRT-Core has no reset command). Details: TRT-core `docs/modes.md`.
+
 ### trt board hwid-pins
 
 ```powershell
@@ -382,7 +400,7 @@ in one program only (`trt listen` holds every port it found).
 
 ---
 
-## Development (STM32)
+## Development (STM32 and Arduino)
 
 These commands use the STM32CubeIDE project in the TRT-core repository
 (`TRT-core/TRT-stm32/am modulation`). It is found when TRT-core is cloned next to TRT-CLI or when the
@@ -394,6 +412,10 @@ add them to `PATH`. Validated workflow of `trt flash stm32`: build, flash, verif
 verify mode/HWID state. When they are not on `PATH`, the CLI uses the copies bundled with STM32CubeIDE in its default
 install folder: `C:\ST\STM32CubeIDE_*` (Windows), `/opt/st/stm32cubeide_*` or `~/st/stm32cubeide_*`
 (Linux), `/Applications/STM32CubeIDE.app` (macOS).
+
+Arduino: `trt list-modes arduino`, `trt build arduino` and `trt flash arduino` use the shared TRT-core
+runtime and PlatformIO (see [Arduino](#arduino-development) below). ESP32 has a platform implementation in
+TRT-core but no `trt build` / `trt flash` / `trt list-modes` command yet (planned).
 
 ### trt list-modes stm32
 
@@ -420,25 +442,44 @@ The description comes from the mode itself: the `// @mode-description: ...` line
 ### trt build stm32
 
 ```powershell
-trt build stm32 <mode> [--project-dir PATH]
+trt build stm32 <mode> [--board nucleo-l073rz|nucleo-l476rg] [--project-dir PATH]
 ```
 
 Builds one mode with TRT-Core included in `build/<mode>/` (CubeIDE's `Debug/` is untouched) with
 `-DACTIVE_MODE=MODE_<ID>_<NAME>`, stores `artifacts/<mode>/<mode>.elf` and records it in
 `artifacts/latest.json`. Never flashes. An unknown name lists the available modes.
+`--board` selects the board profile (default `nucleo-l073rz`; `nucleo-l476rg` builds and artifacts live
+under `build/<board>/` and `artifacts/<board>/`).
 
 ### trt flash stm32
 
 ```powershell
-trt flash stm32 [<mode>] [--project-dir PATH]
+trt flash stm32 [<mode>] [--upgrade] [--board <profile>] [--port COMx] [--project-dir PATH]
 trt flash stm32 --platformio [--port COMx] [--project-dir PATH]
 ```
 
-Flashes a stored build and never builds: with no name the latest (`latest.json`), with a name that
-mode's build. Runs `STM32_Programmer_CLI -c port=SWD -w <elf> -v -rst` (write, verify, reset). If
-nothing is built it says `Run: trt build stm32 <mode>`.
+Installs over ST-LINK (`STM32_Programmer_CLI -c port=SWD -w <elf> -v -rst`: write, verify, reset):
+- no mode: **Base Mode** (`mode_0000_base`), the manufacturing, first-programming and recovery image;
+- `--upgrade`: Base Mode, then reads the HWID and installs and verifies the matching mode;
+- `<mode>`: that mode (development); cannot be combined with `--upgrade`.
+
+The image is built first when it is missing or older than its sources. `--board` selects the board profile
+(default: detected from the ST-LINK target, else `nucleo-l073rz`).
 `--platformio` builds and uploads the legacy PlatformIO project (`TRT-stm32/src`, address 2) with
 `python -m platformio`; `--port` applies only there.
+
+### Arduino development
+
+```powershell
+trt list-modes arduino [HWID] [--project-dir PATH]
+trt build arduino <mode> [--board uno] [--project-dir PATH]
+trt flash arduino <board> [<mode>] [--port COMx] [--project-dir PATH]
+```
+
+Arduino modes are `mode_<ID>_<name>.ino` files under `TRT-arduino/modes` in the TRT-core repository
+(`--project-dir` is the TRT-core root). `build` and `flash` call PlatformIO through TRT-core's
+`tools/upload.py`; `<board>` / `--board` is the PlatformIO board ID (`uno` validated). `flash arduino`
+uploads the previously built image and defaults to `mode_0000_base`.
 
 ### trt stm32 test
 

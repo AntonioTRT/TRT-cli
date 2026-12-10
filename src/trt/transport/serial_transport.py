@@ -6,7 +6,7 @@ second) on the same line. While waiting for a reply the transport skips event fr
 heartbeat can be lost on the board side (the frame is dropped); when the board is evidently alive
 (it sent frames, just not our reply) the request is sent again, up to ``retries`` times. A silent port
 fails after one attempt, so discovery stays fast on ports without a TRT board. Every command sent
-through this transport is a read-only query, so repeating it is safe.
+through this transport is a read-only query or an idempotent mode command, so repeating it is safe.
 """
 
 from __future__ import annotations

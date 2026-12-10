@@ -18,6 +18,7 @@ from trt.core.platform_meta import DEFAULT_PLATFORM, hwid_pins, load_platform
 from trt.repositories.board_repository import BoardRepository
 from trt.services.board_discovery_service import BoardDiscoveryService
 from trt.services.board_service import BoardActionResult, BoardService, RealBoardInfoResult
+from trt.services.mode_command_service import LED_OFF, LED_ON, LED_PWM, LED_RESET, LED_STATUS
 
 if TYPE_CHECKING:
     from trt.services.board_update_service import UpdatePlan
@@ -104,7 +105,13 @@ def board_status(
 @board_app.command("reset", hidden=True, help="Reset the board")
 def board_reset(
     board_id: str = typer.Argument(..., help="Board identifier"),
+    port: str | None = typer.Option(None, "--port", "-p", help="Serial port, e.g. COM5"),
 ) -> None:
+    # TRT-Core has no reset command yet. The only real implementation is the LED mode's (mode_0013_ledctl):
+    # it clears its saved LED state and reboots. Any other board keeps the refusal below.
+    if _is_board_address(board_id) and _installed_mode(board_id, port) == "mode_0013_ledctl":
+        _led_command(board_id, port, LED_RESET, "reset: saved LED state cleared, LED off, board rebooting")
+        return
     _render_action(_run_board_action(board_id, lambda service: service.reset(board_id), restart_hint=True))
 
 
@@ -113,6 +120,66 @@ def board_reboot(
     board_id: str = typer.Argument(..., help="Board identifier"),
 ) -> None:
     _render_action(_run_board_action(board_id, lambda service: service.reboot(board_id), restart_hint=True))
+
+
+LED_PANEL = "LED mode (mode_0013_ledctl)"
+
+
+def _installed_mode(board_id: str, port: str | None) -> str | None:
+    from trt.services.board_query_service import BoardQueryService
+
+    try:
+        return BoardQueryService().query(board_id, "mode", port=port).value
+    except (OSError, RuntimeError, TimeoutError, ValueError):
+        return None
+
+
+def _led_command(board_id: str, port: str | None, op: int, done: str, argument: int | None = None) -> None:
+    from trt.services.mode_command_service import LED_MODE_ID, ModeCommandError, send_mode_command
+
+    console.print()
+    try:
+        result = send_mode_command(board_id, LED_MODE_ID, op, argument, port=port)
+    except ModeCommandError as error:
+        console.print(f"  [red]{board_id}  rejected:[/red] {error}\n")
+        raise typer.Exit(2) from error
+    except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+        console.print(f"  [red]Real TRT transaction failed:[/red] {error}\n")
+        raise typer.Exit(1) from error
+    if result.data:
+        done = f"LED level {result.data[0]} % ({'on' if result.data[0] == 100 else 'off' if result.data[0] == 0 else 'pwm'})"
+    console.print(f"  [cyan]{result.board_id}[/cyan]  [green]ACK[/green]  {done}\n", highlight=False)
+
+
+_ADDRESS = typer.Argument(..., metavar="ADDRESS", help="Board address shown by trt boards, e.g. 201")
+_PORT = typer.Option(None, "--port", "-p", help="Serial port, e.g. COM5")
+
+
+@board_app.command("led-on", rich_help_panel=LED_PANEL, help="LED on (saved across software resets). Needs mode_0013_ledctl")
+def board_led_on(board_id: str = _ADDRESS, port: str | None = _PORT) -> None:
+    _led_command(board_id, port, LED_ON, "LED on")
+
+
+@board_app.command("led-off", rich_help_panel=LED_PANEL, help="LED off (saved across software resets)")
+def board_led_off(board_id: str = _ADDRESS, port: str | None = _PORT) -> None:
+    _led_command(board_id, port, LED_OFF, "LED off")
+
+
+@board_app.command(
+    "led-pwm", rich_help_panel=LED_PANEL,
+    help="LED brightness 0-100 %. Example: trt board led-pwm 201 50 (the board rejects values above 100)",
+)
+def board_led_pwm(
+    board_id: str = _ADDRESS,
+    percent: int = typer.Argument(..., min=0, max=255, metavar="PERCENT", help="Duty cycle, 0-100"),
+    port: str | None = _PORT,
+) -> None:
+    _led_command(board_id, port, LED_PWM, f"LED pwm {percent} %", argument=percent)
+
+
+@board_app.command("led-status", rich_help_panel=LED_PANEL, help="Read the LED level (0-100 %) from the board")
+def board_led_status(board_id: str = _ADDRESS, port: str | None = _PORT) -> None:
+    _led_command(board_id, port, LED_STATUS, "")
 
 
 @board_app.command("capabilities", rich_help_panel=QUERY_PANEL, help="List the capabilities the board advertised at discovery")

@@ -1,6 +1,6 @@
 # TRT Vision
 
-> **Future direction.** Mission and long-term goals. What exists today is in the
+> **Status: PLANNED (roadmap) - mixes implemented and planned parts.** Mission and long-term goals. What exists today is in the
 > [README](../../README.md) and [cli-reference.md](../cli-reference.md).
 
 
@@ -84,7 +84,7 @@ The remaining parts are intentionally deferred and remain future work:
 |---|---|---|
 | TRT carrier (STM32G474) | Planned | Reference TRT carrier board (schematics done) |
 | STM32 NUCLEO-L073RZ | Validated | Development carrier, address 201: discovery, HWID, modes, `trt board update` |
-| Arduino | Implemented | Arduino Uno, address 101; discovery validated 2026-09-08; no HWID / modes yet |
+| Arduino | Implemented | Arduino Uno, address 101; discovery validated 2026-09-08; modes via `trt list-modes / build / flash arduino`; `trt board update` not supported |
 | ESP32 | Implemented | Address 301; not validated on hardware |
 | RP2040 | Planned | Common embedded target |
 | Simulator | Implemented | TRT-core in-process board for protocol tests |

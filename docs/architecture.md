@@ -292,18 +292,18 @@ The following remain outside the current 1.0.0 hardware-validated slice:
 - real CAN and TCP transport adapters
 - full USB CDC implementation beyond current COM-port serial transport
 - real peripheral commands (GPIO, PWM, ADC, DAC, I2C, SPI, LCD, LED) once the firmware supports them
-- `trt board update` for Arduino and ESP32 (today STM32 over SWD only)
+- `trt board update` for Arduino and ESP32 (today STM32 over SWD only; Arduino can be built and uploaded with `trt build arduino` / `trt flash arduino`)
 - GitHub release checking in `trt update`
 
 ### Design direction (agreed review, not implemented)
 
 **Modes on every platform.** Mode IDs, `mode_<ID>_<name>` names, HWID parsing and the table / lookup
 rendering are already platform-neutral (`trt.core.modes`). Only *where the files are* is STM32-specific
-(`Sources/modes` under the CubeIDE project, `resolve_cubeide_dir`, `list-modes stm32`). Arduino and ESP32
-have no mode layout yet (one sketch per project). Before adding them: give each platform the same
-`mode_<ID>_<name>.<c|cpp|ino>` files carrying a `// @mode-description:` line, and replace the STM32
-path logic by a small per-platform "mode source" (directory resolver + file suffixes) feeding the same
-`list_modes` / `mode_description`. The table and lookup code does not change.
+(`Sources/modes` under the CubeIDE project, `resolve_cubeide_dir`, `list-modes stm32`). Arduino already has
+its own source (`TRT-arduino/modes/mode_<ID>_<name>.ino`, `list-modes arduino`); ESP32 has none yet
+(planned). For ESP32: give it the same `mode_<ID>_<name>.<c|cpp>` files carrying a
+`// @mode-description:` line and a small per-platform "mode source" (directory resolver + file suffixes)
+feeding the same `list_modes` / `mode_description`. The table and lookup code does not change.
 
 **TRT-Core as the source of truth for pins (implemented).** TRT-CLI holds no pin tables. Each platform's
 profile header (`boards/<platform>/runtime/<platform>_board_profile.h` in TRT-Core) carries
