@@ -158,6 +158,24 @@ trt board mode 201        #   201  mode: mode_0002_analog
 `hwid` sends HWID (`0x000B`); `mode` sends ACTIVE_MODE (`0x000A`). `trt board active-program` is a
 hidden alias of `mode`.
 
+### trt board led-on / led-off / led-pwm / led-status / reset (mode_0013_ledctl)
+
+```powershell
+trt board led-on 201          #   201  ACK  LED on
+trt board led-off 201         #   201  ACK  LED off
+trt board led-pwm 201 50      #   201  ACK  LED pwm 50 %
+trt board led-status 201      #   201  ACK  LED level 50 % (pwm)
+trt board reset 201           #   201  ACK  reset: saved LED state cleared, LED off, board rebooting
+```
+
+Real commands to the NUCLEO-L476RG running `mode_0013_ledctl` (HWID 1101), sent as MODE_COMMAND (`0x0030`,
+payload: mode ID 13, op, argument). The LED state survives software resets and is cleared by `reset`.
+`trt board update` clears it too (it only flashes on MISMATCH, and the mode drops its state on MISMATCH).
+Exit 2 with a message when the board answers NACK: `not executed ... MISMATCH` (HWID is not 13, or another
+mode is installed) or `invalid command or argument` (e.g. `led-pwm 201 101`: the board, not the CLI,
+rejects values above 100). Exit 1: no answer. `trt board reset` on any other board is still refused
+(TRT-Core has no reset command). Details: TRT-core `docs/modes.md`.
+
 ### trt board hwid-pins
 
 ```powershell
