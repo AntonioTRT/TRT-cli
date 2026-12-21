@@ -241,7 +241,7 @@ mypy src                               # type check: must pass
 
 A plain `pytest` never opens a serial port: tests marked `hardware` are deselected, and every other
 test runs with no serial ports and a temporary board cache (`tests/conftest.py`).
-To add a command, see [docs/adding-commands.md](docs/adding-commands.md).
+To add a command, see [docs/adding-commands.md](docs/adding-commands.md). The full guide (CLI-only, CLI-to-board and mode-specific commands, help and tests) is `TRT-Docs/08_Deliverables/TRT_COMMAND_DEVELOPMENT_GUIDE.md` in the trt_docs repository.
 
 Code layout (dependencies point downwards):
 
@@ -284,6 +284,7 @@ Known limitations:
 | [docs/cli-reference.md](docs/cli-reference.md) | Every command, options, outputs, exit codes |
 | [QUICKSTART.md](QUICKSTART.md) | Step-by-step first run on Windows (Spanish) |
 | [docs/adding-commands.md](docs/adding-commands.md) | How to add a `trt` command |
+| trt_docs `TRT-Docs/08_Deliverables/TRT_COMMAND_DEVELOPMENT_GUIDE.md` | Command development guide: CLI to TRT-core flow, MODE_COMMAND, help, tests |
 | [docs/architecture.md](docs/architecture.md) | Layered architecture and dependency flow |
 | [docs/README.md](docs/README.md) | Documentation index: current behaviour, future design, historical notes |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
